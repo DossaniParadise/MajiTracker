@@ -6,126 +6,117 @@
 <title>Maji Donation Tracker</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Lora:wght@500;600;700&family=Poppins:wght@400;500;600&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#0f1117;--surface:#181c26;--surface2:#1e2333;--border:#2a3045;
-  --accent:#f0a500;--green:#3dd68c;--red:#e05c5c;--blue:#5aa9f0;--text:#e8eaf0;--muted:#6b7585;
-  --mono:'JetBrains Mono',monospace;--display:'Syne',sans-serif;
+  /* Maji Foundation palette */
+  --teal-900:#102A31; --teal-700:#123B43; --teal-500:#2F5E66; --aqua:#B3DDE0; --aqua-50:#E8F4F5;
+  --gold:#C9A15A; --gold-50:#F6EEDD; --cream:#F4EBDD;
+  --bg:#FAF7F2; --surface:#FFFFFF; --surface2:#F7F2EA; --border:#E6DED0;
+  --text:#102A31; --muted:#6E777A; --red:#B5473F; --red-50:#F8E9E7;
+  --serif:'Lora',Georgia,serif; --sans:'Poppins',system-ui,sans-serif;
 }
-body{background:var(--bg);color:var(--text);font-family:var(--display);min-height:100vh;padding:32px 20px 60px;display:flex;flex-direction:column;align-items:center;}
-.header{text-align:center;margin-bottom:28px;}
-.header h1{font-size:22px;font-weight:800;letter-spacing:1px;}
-.header p{font-size:11px;font-family:var(--mono);color:var(--muted);margin-top:6px;}
-.tags{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
-.tag{display:inline-block;background:rgba(107,117,133,0.15);color:var(--muted);font-family:var(--mono);font-size:10px;font-weight:600;padding:3px 10px;border-radius:20px;letter-spacing:1px;}
-.tag.ok{background:rgba(61,214,140,0.12);color:var(--green);}
-.tag.warn{background:rgba(240,165,0,0.12);color:var(--accent);}
-.tag.err{background:rgba(224,92,92,0.12);color:var(--red);}
-.wrap{width:100%;max-width:1100px;display:flex;flex-direction:column;gap:16px;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding-bottom:60px;}
+.topbar{width:100%;background:var(--teal-900);color:#fff;padding:22px 20px 20px;margin-bottom:28px;text-align:center;}
+.header h1{font-family:var(--serif);font-size:26px;font-weight:600;letter-spacing:.2px;color:#fff;}
+.header h1 span{color:var(--gold);}
+.header p{font-size:12px;color:rgba(255,255,255,.7);margin-top:4px;}
+.tags{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;}
+.tag{display:inline-block;background:rgba(255,255,255,.08);color:rgba(255,255,255,.75);font-size:11px;font-weight:500;padding:3px 11px;border-radius:20px;border:1px solid rgba(255,255,255,.15);}
+.tag.ok{background:rgba(179,221,224,.15);color:var(--aqua);border-color:rgba(179,221,224,.35);}
+.tag.warn{color:var(--gold);border-color:rgba(201,161,90,.5);}
+.tag.err{background:rgba(181,71,63,.2);color:#F3C4BF;border-color:rgba(181,71,63,.5);}
+.wrap{width:100%;max-width:1100px;padding:0 20px;display:flex;flex-direction:column;gap:18px;}
 
-.drop-zone{border:2px dashed var(--border);border-radius:10px;padding:34px 24px;text-align:center;cursor:pointer;transition:all 0.15s;background:var(--surface);}
-.drop-zone:hover,.drop-zone.over{border-color:var(--accent);background:rgba(240,165,0,0.04);}
-.drop-zone input{display:none;}
-.drop-icon{font-size:30px;display:block;margin-bottom:8px;}
-.drop-title{font-size:15px;font-weight:700;margin-bottom:4px;}
-.drop-hint{font-size:11px;font-family:var(--mono);color:var(--muted);}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:0 1px 2px rgba(16,42,49,.04);}
+.panel-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.panel-header h2{font-family:var(--serif);font-size:17px;font-weight:600;color:var(--teal-900);}
 
-.queue{display:flex;flex-direction:column;gap:8px;}
-.queue-item{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;align-items:center;gap:12px;font-size:12px;font-family:var(--mono);flex-wrap:wrap;}
-.queue-item .fname{flex:1;min-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.queue-item .meta{color:var(--muted);}
-.sp{font-size:10px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap;font-family:var(--mono);}
-.s-new{background:rgba(61,214,140,0.15);color:var(--green);}
-.s-replace{background:rgba(240,165,0,0.15);color:var(--accent);}
-.s-error{background:rgba(224,92,92,0.15);color:var(--red);}
-.s-saved{background:rgba(90,169,240,0.15);color:var(--blue);}
+.paste-box{margin:16px 18px;border:2px dashed var(--border);border-radius:12px;padding:30px 20px;text-align:center;cursor:pointer;background:var(--surface2);transition:all .15s;outline:none;}
+.paste-box:hover,.paste-box.over{border-color:var(--gold);background:var(--gold-50);}
+.paste-box.done{border-style:solid;border-color:var(--aqua);background:var(--aqua-50);}
+.drop-icon{font-size:28px;display:block;margin-bottom:8px;}
+.drop-title{font-family:var(--serif);font-size:18px;font-weight:600;color:var(--teal-900);margin-bottom:4px;}
+.drop-hint{font-size:12px;color:var(--muted);}
+.paste-info{margin:0 18px 14px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.paste-info:empty{display:none;}
+.paste-info input{background:#fff;border:1px solid var(--border);color:var(--teal-900);border-radius:6px;padding:5px 8px;font-family:var(--sans);font-size:13px;}
 
-.btn{padding:12px 18px;border-radius:8px;border:none;cursor:pointer;font-family:var(--display);font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;transition:all 0.15s;}
-.btn-primary{background:var(--accent);color:#000;}
-.btn-primary:hover{background:#ffc333;}
-.btn-primary:disabled{background:#3a3206;color:#5c4d00;cursor:not-allowed;}
-.btn-green{background:var(--green);color:#000;}
-.btn-green:hover{background:#5aeaa6;}
-.btn-ghost{background:var(--surface2);color:var(--muted);border:1px solid var(--border);}
-.btn-ghost:hover{color:var(--text);}
-.btn-row{display:flex;gap:10px;flex-wrap:wrap;}
-.btn-row .btn{flex:1;min-width:180px;}
+.sp{font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;white-space:nowrap;letter-spacing:.3px;}
+.s-new{background:var(--aqua-50);color:var(--teal-700);}
+.s-replace{background:var(--gold-50);color:#8A6A2E;}
+.s-error{background:var(--red-50);color:var(--red);}
+.s-saved{background:var(--teal-700);color:#fff;}
 
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;}
-.kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;}
-.kpi .lbl{font-family:var(--mono);font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);}
-.kpi .val{font-size:24px;font-weight:800;margin-top:6px;}
-.kpi .sub{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:4px;}
-.kpi .val.accent{color:var(--accent);}
-.kpi .val.green{color:var(--green);}
+.btn{padding:12px 18px;border-radius:8px;border:none;cursor:pointer;font-family:var(--sans);font-size:14px;font-weight:600;letter-spacing:.3px;transition:all .15s;}
+.btn.big{width:100%;font-size:16px;padding:16px;}
+.btn-green{background:var(--teal-700);color:#fff;}
+.btn-green:hover{background:var(--teal-900);box-shadow:inset 0 -3px 0 var(--gold);}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
 
-.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
-.panel-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
-.panel-header h2{font-size:13px;font-weight:700;}
-.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--muted);}
-.controls select,.controls input,.field input,.field textarea{background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:5px 8px;font-family:var(--mono);font-size:11px;}
-.controls select:focus,.controls input:focus,.field input:focus,.field textarea:focus{outline:none;border-color:var(--accent);}
-.tabs{display:flex;gap:4px;}
-.tab{background:none;border:1px solid transparent;color:var(--muted);font-family:var(--display);font-weight:700;font-size:12px;padding:6px 12px;border-radius:6px;cursor:pointer;letter-spacing:.5px;}
-.tab.active{background:var(--surface2);border-color:var(--border);color:var(--text);}
-.count{font-family:var(--mono);font-size:11px;background:rgba(240,165,0,0.12);color:var(--accent);padding:2px 9px;border-radius:20px;}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px 18px;border-top:3px solid var(--aqua);}
+.kpi:nth-child(2){border-top-color:var(--gold);}
+.kpi .lbl{font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);font-weight:500;}
+.kpi .val{font-family:var(--serif);font-size:28px;font-weight:600;margin-top:6px;color:var(--teal-900);}
+.kpi .val.accent{color:var(--teal-700);}
+.kpi .val.green{color:var(--teal-900);}
+.kpi .sub{font-size:12px;color:var(--muted);margin-top:4px;}
+
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted);}
+.controls select{background:#fff;border:1px solid var(--border);color:var(--text);border-radius:6px;padding:6px 8px;font-family:var(--sans);font-size:12px;}
+.controls select:focus{outline:none;border-color:var(--gold);}
+.tabs{display:flex;gap:4px;background:var(--surface2);padding:3px;border-radius:8px;}
+.tab{background:none;border:none;color:var(--muted);font-family:var(--sans);font-weight:500;font-size:13px;padding:6px 14px;border-radius:6px;cursor:pointer;}
+.tab.active{background:#fff;color:var(--teal-900);box-shadow:0 1px 2px rgba(16,42,49,.12);}
 
 .table-scroll{overflow-x:auto;}
-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;}
+table{width:100%;border-collapse:collapse;font-size:13px;}
 thead tr{background:var(--surface2);}
-th{padding:8px 10px;text-align:left;color:var(--muted);font-size:9px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
-th.num,td.num{text-align:right;}
-td{padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
+th{padding:10px 12px;text-align:left;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;}
+td{padding:9px 12px;border-bottom:1px solid var(--border);white-space:nowrap;}
 tr:last-child td{border-bottom:none;}
-tbody tr:hover td{background:rgba(255,255,255,0.02);}
-td.num{font-weight:600;}
-td.money{color:var(--green);}
+tbody tr:hover td{background:var(--bg);}
+td.num{font-weight:500;}
+td.money{color:var(--teal-700);font-weight:600;}
 td.muted,.muted{color:var(--muted);}
-tr.group td{background:var(--surface2);color:var(--accent);font-weight:700;font-size:10px;letter-spacing:1px;text-transform:uppercase;}
-tr.total td{background:var(--surface2);font-weight:700;border-top:1px solid var(--border);}
-.del{background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;font-family:var(--mono);font-size:10px;cursor:pointer;}
+tr.total td{background:var(--cream);font-weight:600;border-top:2px solid var(--gold);}
+.del{background:#fff;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:4px 10px;font-family:var(--sans);font-size:12px;cursor:pointer;}
 .del:hover{color:var(--red);border-color:var(--red);}
-.bar{display:inline-block;height:6px;border-radius:3px;background:var(--accent);vertical-align:middle;margin-right:6px;opacity:.8}
+.bar{display:inline-block;height:6px;border-radius:3px;background:var(--gold);vertical-align:middle;margin-right:8px;}
 
-.email-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 16px;}
-.field{display:flex;flex-direction:column;gap:5px;}
-.field.full{grid-column:1/-1;}
-.field label{font-family:var(--mono);font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);}
-.check{font-family:var(--mono);font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;}
-.preview{background:#fff;color:#222;margin:0 16px 14px;border-radius:8px;padding:16px;max-height:420px;overflow:auto;}
-.hint{font-size:11px;font-family:var(--mono);color:var(--muted);text-align:center;line-height:1.8;padding:10px 16px;border-top:1px solid var(--border);}
-.empty{padding:36px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--muted);}
-
-.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:10px 18px;border-radius:8px;opacity:0;transition:all .2s;pointer-events:none;z-index:9;max-width:90vw;}
+.hint{font-size:12px;color:var(--muted);text-align:center;line-height:1.7;padding:12px 18px;border-top:1px solid var(--border);background:var(--surface2);}
+.empty{padding:40px;text-align:center;font-size:13px;color:var(--muted);}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--teal-900);color:#fff;font-size:13px;padding:11px 18px;border-radius:8px;opacity:0;transition:all .2s;pointer-events:none;z-index:9;max-width:90vw;box-shadow:0 6px 20px rgba(16,42,49,.25);}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-@media (max-width:700px){.email-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 
-<div class="header">
-  <h1>💧 Maji Donation Tracker</h1>
-  <p>Drop the daily Menu Item Comparison report · cumulative by store &amp; DM</p>
+<div class="topbar"><div class="header">
+  <h1>Maji <span>Donation</span> Tracker</h1>
+  <p>Daily Menu Item Comparison report · cumulative by store &amp; DM</p>
   <div class="tags">
     <span class="tag" id="dbTag">Firebase: connecting…</span>
     <span class="tag" id="findmiTag">FindMi: loading…</span>
   </div>
-</div>
+</div></div>
 
 <div class="wrap">
 
-  <!-- Upload -->
-  <div class="drop-zone" id="dropZone">
-    <input type="file" id="fileInput" accept=".xls,.xlsx,.csv" multiple>
-    <span class="drop-icon">📥</span>
-    <div class="drop-title">Drop today's report here</div>
-    <div class="drop-hint">Report_MM.DD.xls · you can drop several days at once · re-dropping a day replaces it</div>
-  </div>
-  <div class="queue" id="queue"></div>
-  <div class="btn-row" id="saveRow" style="display:none">
-    <button class="btn btn-primary" id="saveBtn">⚡ Save to Firebase</button>
-    <button class="btn btn-ghost" id="clearQueueBtn">✕ Clear</button>
+  <!-- Paste + compose -->
+  <div class="panel">
+    <div class="panel-header"><h2>Today's report</h2><span class="sp" id="pasteStatus"></span></div>
+    <div class="paste-box" id="pasteBox">
+      <input type="file" id="fileInput" accept=".xls,.xlsx" multiple style="display:none">
+      <span class="drop-icon">💧</span>
+      <div class="drop-title">Drag &amp; drop today's report here</div>
+      <div class="drop-hint">Report_MM.DD.xls · or click to choose the file</div>
+    </div>
+    <div class="paste-info" id="pasteInfo"></div>
+    <div style="padding:0 16px 14px"><button class="btn btn-green big" id="composeBtn">📧 Compose today's email</button></div>
+    <div class="hint">Saves the day to Firebase, opens a new Outlook email and copies the tables. Click into the body and press <b>Ctrl+V</b>, then add recipients and edit in Outlook.</div>
   </div>
 
   <!-- KPIs -->
@@ -149,32 +140,9 @@ tr.total td{background:var(--surface2);font-weight:700;border-top:1px solid var(
     <div class="table-scroll" id="tableArea"><div class="empty">No data yet. Drop a report above.</div></div>
   </div>
 
-  <!-- Email -->
-  <div class="panel">
-    <div class="panel-header">
-      <h2>✉️ Email</h2>
-      <span class="count" id="emailRange">—</span>
-    </div>
-    <div class="email-grid">
-      <div class="field"><label>To</label><input id="emailTo" placeholder="name@dossaniparadise.com; …"></div>
-      <div class="field"><label>CC</label><input id="emailCc" placeholder="optional"></div>
-      <div class="field"><label>Subject</label><input id="emailSubject"></div>
-      <div class="field" style="justify-content:flex-end;gap:8px">
-        <label class="check"><input type="checkbox" id="ccDms"> CC all DMs (emails from FindMi)</label>
-        <label class="check"><input type="checkbox" id="incStores" checked> Include store detail table</label>
-      </div>
-      <div class="field full"><label>Note at top (optional)</label><textarea id="emailNote" rows="2" placeholder="e.g. Great push yesterday, team. Keep asking every guest!"></textarea></div>
-    </div>
-    <div class="preview" id="emailPreview"></div>
-    <div class="btn-row" style="padding:0 16px 14px">
-      <button class="btn btn-green" id="outlookBtn">📧 Open in Outlook</button>
-      <button class="btn btn-ghost" id="copyBtn">⧉ Copy formatted email</button>
-    </div>
-    <div class="hint">“Open in Outlook” starts the draft and copies the formatted tables. Click into the email body and press <b>Ctrl+V</b> to paste them.</div>
-  </div>
 </div>
-
 <div class="toast" id="toast"></div>
+<div id="emailScratch" style="position:fixed;left:-9999px;top:0;background:#fff"></div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -209,7 +177,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&l
 const money = n => "$" + (Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const int = n => Math.round(n).toLocaleString("en-US");
 const pct = (a, b) => b ? (a / b * 100).toFixed(2) + "%" : "—";
-const normStore = v => String(v ?? "").trim().replace(/\.0+$/, "").replace(/^0+(?=\d)/, "");
+// Store numbers → bare digits so the report's "10358" matches FindMi's "#10358" / "BK #10358" / "#010358"
+const normStore = v => { const m = String(v ?? "").replace(/,/g, "").trim().replace(/\.0+$/, "").match(/(\d+)\s*$/); return m ? m[1].replace(/^0+(?=\d)/, "") : ""; };
 const fmtDay = id => { const [y, m, d] = id.split("-"); return `${+m}/${+d}/${y}`; };
 const shortDay = id => { const [, m, d] = id.split("-"); return `${+m}/${+d}`; };
 function toast(msg, ms = 2800) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms); }
@@ -221,6 +190,7 @@ function setTag(id, text, cls) { const t = $(id); t.textContent = text; t.classN
    - header row with "Menu Item" then store numbers, then "Average", "Total"
    - "Avg Price" label above the header; each item's price sits in that column on the row below the item
    - "Report Sales" row + one row per DONATION item                                                 */
+const num = v => { if (typeof v === "number") return v; const t = String(v ?? "").replace(/[$,\s]/g, ""); return t === "" ? NaN : Number(t); };
 function parseReport(rows, fileName) {
   let start = null, end = null, hdr = -1, nameCol = -1, priceCol = -1;
   const dateRe = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s*to\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
@@ -228,18 +198,17 @@ function parseReport(rows, fileName) {
     for (let c = 0; c < rows[r].length; c++) {
       const v = String(rows[r][c] ?? "").trim();
       if (!start) { const m = v.match(dateRe); if (m) { start = `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`; end = `${m[6]}-${m[4].padStart(2,"0")}-${m[5].padStart(2,"0")}`; } }
-      if (v === "Menu Item" && hdr < 0) { hdr = r; nameCol = c; }
-      if (v === "Avg Price" && priceCol < 0) priceCol = c;
+      if (v.toLowerCase() === "menu item" && hdr < 0) { hdr = r; nameCol = c; }
+      if (v.toLowerCase() === "avg price" && priceCol < 0) priceCol = c;
     }
   }
-  if (hdr < 0) throw new Error("Couldn't find the 'Menu Item' header row. Is this the Menu Item Comparison report?");
-  if (!start) throw new Error("Couldn't find the report date range (MM/DD/YYYY to MM/DD/YYYY).");
+  if (hdr < 0) throw new Error("Couldn't find the 'Menu Item' row. Is this the Menu Item Comparison report?");
 
   const storeCols = [];
   rows[hdr].forEach((v, c) => {
     if (c <= nameCol) return;
     const s = String(v ?? "").trim();
-    if (s && /^\d+(\.0+)?$/.test(s)) storeCols.push({ c, store: normStore(s) });
+    if (s && /^[\d,]+(\.0+)?$/.test(s)) storeCols.push({ c, store: normStore(s) });
   });
   if (!storeCols.length) throw new Error("No store numbers found in the header row.");
 
@@ -249,17 +218,17 @@ function parseReport(rows, fileName) {
     const name = String(rows[r][nameCol] ?? "").trim();
     if (skip.has(name.toLowerCase())) continue;
     const qty = {}; let any = false;
-    storeCols.forEach(({ c, store }) => { const n = Number(rows[r][c]); if (rows[r][c] !== "" && !isNaN(n)) { qty[store] = n; any = true; } });
+    storeCols.forEach(({ c, store }) => { const n = num(rows[r][c]); if (!isNaN(n)) { qty[store] = n; any = true; } });
     if (!any) continue;
     if (/^report sales$/i.test(name)) { Object.assign(sales, qty); continue; }
     // price: same row or the next couple of rows in the Avg Price column, else parse "$N" from the name
     let price = NaN;
-    for (let k = 0; k <= 2 && isNaN(price) && priceCol >= 0; k++) { const v = rows[r + k]?.[priceCol]; if (v !== "" && v != null && !isNaN(Number(v))) price = Number(v); }
+    for (let k = 0; k <= 2 && isNaN(price) && priceCol >= 0; k++) { const v = num(rows[r + k]?.[priceCol]); if (!isNaN(v)) price = v; }
     if (isNaN(price)) { const m = name.match(/\$\s*(\d+(\.\d+)?)/); price = m ? Number(m[1]) : 0; }
     items.push({ name, price, qty });
   }
   if (!items.length) throw new Error("No donation item rows found.");
-  return { id: start, start, end, fileName, sales, items, stores: storeCols.map(s => s.store) };
+  return { id: start, start, end: end || start, fileName, sales, items, stores: storeCols.map(s => s.store) };
 }
 
 /* per-store totals for one day */
@@ -274,85 +243,84 @@ function dayStoreTotals(d) {
   return out;
 }
 
-/* ───────────── Upload flow ───────────── */
-const dz = $("dropZone"), fi = $("fileInput");
-dz.addEventListener("click", () => fi.click());
-dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
-dz.addEventListener("dragleave", () => dz.classList.remove("over"));
-dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); handleFiles(e.dataTransfer.files); });
-fi.addEventListener("change", () => { handleFiles(fi.files); fi.value = ""; });
-
-async function handleFiles(fileList) {
-  const files = Array.from(fileList);   // copy first: the input's FileList empties when we reset it
+/* ───────────── Drop flow ───────────── */
+let pasted = null;       // today's parsed report, until it's saved
+let backfill = [];       // older days dropped at the same time (saved on compose)
+const box = $("pasteBox"), fi = $("fileInput");
+box.addEventListener("click", () => fi.click());
+fi.addEventListener("change", () => { handleFiles(Array.from(fi.files)); fi.value = ""; });
+["dragover", "dragenter"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); box.classList.add("over"); }));
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) box.classList.remove("over"); });
+document.addEventListener("drop", e => { e.preventDefault(); box.classList.remove("over"); handleFiles(Array.from(e.dataTransfer.files)); });
+async function handleFiles(files) {
+  if (!files.length) return;
+  const ok = [];
   for (const f of files) {
     try {
-      const buf = await f.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
-      const parsed = parseReport(rows, f.name);
-      pending = pending.filter(p => p.id !== parsed.id);
-      pending.push(parsed);
-    } catch (err) {
-      pending.push({ error: err.message, fileName: f.name });
-    }
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+      ok.push(parseReport(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true }), f.name));
+    } catch (x) { return showPasteError(`${f.name}: ${x.message}`); }
   }
-  pending.sort((a, b) => (a.id || "").localeCompare(b.id || ""));
-  renderQueue();
+  ok.forEach(p => { if (!p.id) { p.id = p.start = yesterdayId(); p.dateGuessed = true; } });
+  ok.sort((a, b) => a.id.localeCompare(b.id));
+  backfill = ok.slice(0, -1);
+  setPasted(ok[ok.length - 1]);
+}
+function yesterdayId() { const d = new Date(); d.setDate(d.getDate() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function setPasted(p) {
+  if (!p.id) { p.id = p.start = yesterdayId(); p.dateGuessed = true; }
+  pasted = p; renderPaste();
+}
+function showPasteError(msg) {
+  pasted = null; box.classList.remove("done");
+  $("pasteStatus").className = "sp s-error"; $("pasteStatus").textContent = "COULDN'T READ";
+  $("pasteInfo").innerHTML = `<span style="color:var(--red)">${esc(msg)}</span>`;
+}
+function renderPaste() {
+  const st = $("pasteStatus");
+  if (!pasted) { st.className = "sp"; st.textContent = ""; $("pasteInfo").innerHTML = ""; box.classList.remove("done"); return; }
+  box.classList.add("done");
+  const tot = Object.values(dayStoreTotals(pasted)).reduce((a, t) => (a.c += t.count, a.d += t.dollars, a), { c: 0, d: 0 });
+  if (pasted.saved) { st.className = "sp s-saved"; st.textContent = "SAVED"; }
+  else if (days[pasted.id]) { st.className = "sp s-replace"; st.textContent = "WILL REPLACE " + shortDay(pasted.id); }
+  else { st.className = "sp s-new"; st.textContent = "NEW DAY"; }
+  $("pasteInfo").innerHTML = `${backfill.length ? `<span class="muted">+ ${backfill.length} earlier day${backfill.length > 1 ? "s" : ""} (${backfill.map(b => shortDay(b.id)).join(", ")}) ·</span>` : ""}Business day <input type="date" id="pasteDate" value="${pasted.id}">${pasted.dateGuessed ? '<span style="color:#8A6A2E">(no date in the file, check it)</span>' : ""}<span class="muted">· ${pasted.stores.length} stores · ${int(tot.c)} donations ·</span><b style="color:var(--teal-700)">${money(tot.d)}</b>`;
+  $("pasteDate").addEventListener("change", e => { if (e.target.value) { pasted.id = pasted.start = e.target.value; pasted.saved = false; pasted.dateGuessed = false; renderPaste(); } });
 }
 
-function renderQueue() {
-  const q = $("queue");
-  q.innerHTML = pending.map(p => {
-    if (p.error) return `<div class="queue-item"><span class="fname">${esc(p.fileName)}</span><span class="meta">${esc(p.error)}</span><span class="sp s-error">ERROR</span></div>`;
-    const tot = Object.values(dayStoreTotals(p)).reduce((a, t) => (a.c += t.count, a.d += t.dollars, a), { c: 0, d: 0 });
-    const status = p.saved ? `<span class="sp s-saved">SAVED</span>` : days[p.id] ? `<span class="sp s-replace">REPLACES ${shortDay(p.id)}</span>` : `<span class="sp s-new">NEW DAY</span>`;
-    const span = p.end && p.end !== p.start ? ` → ${fmtDay(p.end)}` : "";
-    return `<div class="queue-item"><span class="fname">${esc(p.fileName)}</span><span class="meta">${fmtDay(p.start)}${span} · ${p.stores.length} stores · ${int(tot.c)} donations · ${money(tot.d)}</span>${status}</div>`;
-  }).join("");
-  const savable = pending.some(p => !p.error && !p.saved);
-  $("saveRow").style.display = pending.length ? "flex" : "none";
-  $("saveBtn").disabled = !savable;
-}
-
-$("clearQueueBtn").addEventListener("click", () => { pending = []; renderQueue(); });
-$("saveBtn").addEventListener("click", async () => {
-  const btn = $("saveBtn"); btn.disabled = true; btn.textContent = "Saving…";
-  let n = 0;
-  try {
-    for (const p of pending) {
-      if (p.error || p.saved) continue;
+/* ───────────── Compose ───────────── */
+$("composeBtn").addEventListener("click", async () => {
+  const btn = $("composeBtn");
+  const toSave = pasted && !pasted.saved ? pasted : null;
+  backfill.forEach(p => { days[p.id] = { ...p }; });
+  if (toSave) days[toSave.id] = { ...toSave };
+  const ids = Object.keys(days).sort();
+  if (!ids.length) return toast("Drop today's report first");
+  const dayId = toSave ? toSave.id : ids[ids.length - 1];
+  btn.disabled = true;
+  await loadFindmi();                                    // freshest store → DM alignment for every email
+  const A = aggregate(ids[0], dayId);
+  const copied = await copyRich(A);
+  for (const p of [...backfill, ...(toSave ? [toSave] : [])]) {
+    try {
       const { id, start, end, fileName, sales, items, stores } = p;
-      await setDoc(doc(db, DAYS_COLLECTION, id), { id, start, end, fileName, sales, items, stores, uploadedAt: new Date().toISOString() });
-      p.saved = true; n++;
-    }
-    toast(`Saved ${n} day${n === 1 ? "" : "s"} to Firebase`);
-  } catch (err) {
-    toast("Save failed: " + err.message, 6000);
+      await setDoc(doc(db, DAYS_COLLECTION, id), { id, start, end: end || start, fileName, sales, items, stores, uploadedAt: new Date().toISOString() });
+      p.saved = true;
+    } catch (x) { toast("Couldn't save to Firebase: " + x.message, 8000); }
   }
-  btn.textContent = "⚡ Save to Firebase";
-  renderQueue();
+  backfill = []; renderPaste();
+  btn.disabled = false;
+  window.location.href = "mailto:?subject=" + encodeURIComponent(`Maji Donations – ${fmtDay(dayId)}`);
+  if (copied) toast("Email opened. Click into the body and press Ctrl+V.", 7000);
+  else toast("Email opened, but the copy didn't work. Try the button again.", 7000);
 });
 
 /* ───────────── Firebase live data ───────────── */
 onSnapshot(collection(db, DAYS_COLLECTION), snap => {
   days = {}; snap.forEach(d => { days[d.id] = d.data(); });
   setTag("dbTag", `Firebase: live · ${Object.keys(days).length} day${Object.keys(days).length === 1 ? "" : "s"}`, "ok");
-  buildRangeSelects(); renderQueue(); renderAll();
+  buildRangeSelects(); renderPaste(); renderAll();
 }, err => { setTag("dbTag", "Firebase: " + (err.code || "error"), "err"); console.error(err); toast("Firebase error: " + err.message, 8000); });
-
-/* email settings (To/CC/flags) shared in Firestore so they stick for everyone */
-const settingsRef = doc(db, ...SETTINGS_DOC);
-getDoc(settingsRef).then(s => {
-  const v = s.exists() ? s.data() : {};
-  $("emailTo").value = v.to || ""; $("emailCc").value = v.cc || "";
-  $("ccDms").checked = !!v.ccDms; $("incStores").checked = v.incStores !== false;
-  renderEmail();
-}).catch(() => {});
-let saveT;
-function saveSettings() { clearTimeout(saveT); saveT = setTimeout(() => setDoc(settingsRef, { to: $("emailTo").value.trim(), cc: $("emailCc").value.trim(), ccDms: $("ccDms").checked, incStores: $("incStores").checked }).catch(() => {}), 600); }
-["emailTo", "emailCc"].forEach(id => $(id).addEventListener("input", () => { saveSettings(); }));
-["ccDms", "incStores"].forEach(id => $(id).addEventListener("change", () => { saveSettings(); renderEmail(); }));
-["emailNote", "emailSubject"].forEach(id => $(id).addEventListener("input", () => { if (id === "emailSubject") $(id).dataset.edited = "1"; renderEmail(); }));
 
 /* ───────────── FindMi (live) ───────────── */
 async function loadFindmi() {
@@ -364,12 +332,13 @@ async function loadFindmi() {
     const coaches = data.areaCoaches || {}, directors = data.directors || {}, rest = data.restaurants || {};
     const stores = {};
     Object.values(rest).forEach(r => {
-      if (!r || !r.storeNumber) return;
+      const key = normStore(r && r.storeNumber);
+      if (!key) return;
       let ids = Array.isArray(r.assignedAreaCoachIds) ? r.assignedAreaCoachIds
         : (r.assignedAreaCoachIds && typeof r.assignedAreaCoachIds === "object") ? Object.values(r.assignedAreaCoachIds)
         : r.assignedAreaCoachId ? [r.assignedAreaCoachId] : [];
       ids = ids.filter((id, i) => id && ids.indexOf(id) === i && coaches[id]);
-      stores[normStore(r.storeNumber)] = {
+      stores[key] = {
         name: r.storeName || "",
         dms: ids.map(id => ({ name: coaches[id].name || "", email: coaches[id].email || "" })),
         director: (directors[r.assignedDirectorId] || {}).name || ""
@@ -405,8 +374,7 @@ $("fromSel").addEventListener("change", renderAll);
 $("toSel").addEventListener("change", () => { $("toSel").dataset.pinned = "1"; renderAll(); });
 $("dmFilter").addEventListener("change", renderAll);
 
-function aggregate() {
-  const from = $("fromSel").value, to = $("toSel").value;
+function aggregate(from = $("fromSel").value, to = $("toSel").value) {
   const ids = Object.keys(days).sort().filter(id => id >= from && id <= to);
   const latest = ids[ids.length - 1];
   const stores = {};
@@ -461,7 +429,7 @@ function renderAll() {
 
   // KPIs
   if (!A.ids.length) {
-    $("kpis").innerHTML = ""; $("tableArea").innerHTML = `<div class="empty">No data yet. Drop a report above.</div>`; renderEmail(A); return;
+    $("kpis").innerHTML = ""; $("tableArea").innerHTML = `<div class="empty">No data yet. Drop a report above.</div>`; return;
   }
   const trend = A.tot.prevDay == null ? "" : (A.tot.day >= A.tot.prevDay ? `▲ ${money(A.tot.day - A.tot.prevDay)} vs prior day` : `▼ ${money(A.tot.prevDay - A.tot.day)} vs prior day`);
   const unassigned = Object.values(A.stores).filter(s => s.dm === UNASSIGNED).length;
@@ -488,7 +456,7 @@ function renderAll() {
     const ids = Object.keys(days).sort().reverse();
     html = `<table><thead><tr><th>Business day</th><th>Report range</th><th>File</th><th class="num">Stores</th><th class="num">Donations</th><th class="num">$ Raised</th><th>Uploaded</th><th></th></tr></thead><tbody>` +
       ids.map(id => { const d = days[id]; const t = Object.values(dayStoreTotals(d)).reduce((a, x) => (a.c += x.count, a.d += x.dollars, a), { c: 0, d: 0 });
-        return `<tr><td style="color:var(--accent);font-weight:600">${fmtDay(id)}</td><td class="muted">${fmtDay(d.start)} – ${fmtDay(d.end || d.start)}</td><td class="muted">${esc(d.fileName)}</td><td class="num">${(d.stores || []).length}</td><td class="num">${int(t.c)}</td><td class="num money">${money(t.d)}</td><td class="muted">${d.uploadedAt ? new Date(d.uploadedAt).toLocaleString() : ""}</td><td><button class="del" data-del="${id}">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
+        return `<tr><td style="color:var(--teal-700);font-weight:600">${fmtDay(id)}</td><td class="muted">${fmtDay(d.start)} – ${fmtDay(d.end || d.start)}</td><td class="muted">${esc(d.fileName)}</td><td class="num">${(d.stores || []).length}</td><td class="num">${int(t.c)}</td><td class="num money">${money(t.d)}</td><td class="muted">${d.uploadedAt ? new Date(d.uploadedAt).toLocaleString() : ""}</td><td><button class="del" data-del="${id}">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
   }
   $("tableArea").innerHTML = html;
   $("tableArea").querySelectorAll("th[data-sort]").forEach(h => h.addEventListener("click", () => {
@@ -499,7 +467,6 @@ function renderAll() {
     if (!confirm(`Delete ${fmtDay(id)} from Firebase? This removes that day from every total and can't be undone (you can re-drop the file).`)) return;
     try { await deleteDoc(doc(db, DAYS_COLLECTION, id)); toast(`Deleted ${fmtDay(id)}`); } catch (e) { toast("Delete failed: " + e.message, 6000); }
   }));
-  renderEmail(A);
 }
 function totalRow(A, pad) {
   const dmF = $("dmFilter").value; if (dmF) return "";
@@ -507,41 +474,40 @@ function totalRow(A, pad) {
 }
 
 /* ───────────── Email ───────────── */
-let lastA = null;
-function renderEmail(A) {
-  A = A || lastA || aggregate(); lastA = A;
-  if (!A.ids.length) { $("emailPreview").innerHTML = `<div style="color:#888;font-family:Arial">Upload a report to build the email.</div>`; $("emailRange").textContent = "—"; return; }
-  $("emailRange").textContent = `${fmtDay(A.ids[0])} – ${fmtDay(A.latest)}`;
-  if (!$("emailSubject").dataset.edited) $("emailSubject").value = `Maji Donations – ${fmtDay(A.latest)} (Cumulative ${money(A.tot.cum)})`;
-  $("emailPreview").innerHTML = emailHtml(A);
-}
 function emailHtml(A) {
-  const F = "font-family:Calibri,Arial,sans-serif;";
-  const TH = `style="${F}background:#1f2a44;color:#fff;padding:6px 10px;font-size:12px;text-align:left;border:1px solid #1f2a44"`;
-  const THR = `style="${F}background:#1f2a44;color:#fff;padding:6px 10px;font-size:12px;text-align:right;border:1px solid #1f2a44"`;
-  const td = (v, right, bold, bg) => `<td style="${F}padding:5px 10px;font-size:12px;border:1px solid #d9dde5;${right ? "text-align:right;" : ""}${bold ? "font-weight:bold;" : ""}${bg ? "background:" + bg + ";" : ""}">${v}</td>`;
-  const note = $("emailNote").value.trim();
+  // Bert's format: DM summary, then each DM's stores rolled up under that DM with a subtotal, then the grand total.
+  const F = "font-family:Aptos,Calibri,Arial,sans-serif;";
+  const C = { head: "#123B43", dm: "#F4EBDD", sub: "#E8F4F5", total: "#102A31", line: "#E3DACB", zero: "#FBEDEB" };
+  const cell = (v, o = {}) => `<td style="${F}padding:5px 10px;font-size:10.5pt;border:1px solid ${C.line};${o.r ? "text-align:right;" : ""}${o.b ? "font-weight:bold;" : ""}${o.bg ? "background:" + o.bg + ";" : ""}${o.c ? "color:" + o.c + ";" : ""}"${o.span ? ` colspan="${o.span}"` : ""}>${v}</td>`;
+  const head = cols => `<tr>${cols.map(([t, r]) => `<th style="${F}background:${C.head};color:#fff;padding:6px 10px;font-size:10.5pt;font-weight:bold;text-align:${r ? "right" : "left"};border:1px solid ${C.head}">${t}</th>`).join("")}</tr>`;
+  const day = shortDay(A.latest);
   const dmRows = Object.values(A.dms).sort((a, b) => b.cum - a.cum);
-  let h = `<div style="${F}font-size:13px;color:#222">`;
+  const tbl = `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 4px">`;
+  const totals = [money(A.tot.day), money(A.tot.cum), int(A.tot.count), pct(A.tot.count, A.tot.sales)];
+
+  let h = `<div style="${F}font-size:11pt;color:#000">`;
   h += `<p style="${F}margin:0 0 10px">Team,</p>`;
-  if (note) h += `<p style="${F}margin:0 0 10px">${esc(note).replace(/\n/g, "<br>")}</p>`;
-  h += `<p style="${F}margin:0 0 12px">Maji donations for <b>${fmtDay(A.latest)}</b>: <b style="color:#0a7d43">${money(A.tot.day)}</b> (${int(A.tot.dayCount)} donations). Cumulative since ${fmtDay(A.ids[0])}: <b style="color:#0a7d43">${money(A.tot.cum)}</b> from ${int(A.tot.count)} donations (${pct(A.tot.count, A.tot.sales)} of sales).</p>`;
-  h += `<p style="${F}margin:14px 0 6px;font-weight:bold;font-size:14px">By DM</p>`;
-  h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th ${TH}>DM</th><th ${THR}>Stores</th><th ${THR}>${shortDay(A.latest)}</th><th ${THR}>Cumulative</th><th ${THR}>Donations</th><th ${THR}>Rate</th></tr>`;
-  dmRows.forEach((d, i) => { const bg = i % 2 ? "#f5f7fa" : ""; h += `<tr>${td(esc(d.dm), 0, 1, bg)}${td(d.stores, 1, 0, bg)}${td(money(d.day), 1, 0, bg)}${td(money(d.cum), 1, 1, bg)}${td(int(d.count), 1, 0, bg)}${td(pct(d.count, d.sales), 1, 0, bg)}</tr>`; });
-  h += `<tr>${td("Total", 0, 1, "#e8ecf3")}${td(Object.keys(A.stores).length, 1, 1, "#e8ecf3")}${td(money(A.tot.day), 1, 1, "#e8ecf3")}${td(money(A.tot.cum), 1, 1, "#e8ecf3")}${td(int(A.tot.count), 1, 1, "#e8ecf3")}${td(pct(A.tot.count, A.tot.sales), 1, 1, "#e8ecf3")}</tr></table>`;
-  if ($("incStores").checked) {
-    h += `<p style="${F}margin:18px 0 6px;font-weight:bold;font-size:14px">By Store</p>`;
-    h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th ${TH}>Store</th><th ${TH}>Name</th><th ${THR}>${shortDay(A.latest)}</th><th ${THR}>Cumulative</th><th ${THR}>Donations</th><th ${THR}>Rate</th></tr>`;
-    dmRows.forEach(d => {
-      h += `<tr><td colspan="6" style="${F}padding:6px 10px;font-size:12px;font-weight:bold;background:#fff4d6;border:1px solid #d9dde5">${esc(d.dm)}</td></tr>`;
-      Object.values(A.stores).filter(s => s.dm === d.dm).sort((a, b) => b.cum - a.cum).forEach(s => {
-        const zero = s.cum === 0 ? "#fdecec" : "";
-        h += `<tr>${td(esc(s.store), 0, 0, zero)}${td(esc(s.name), 0, 0, zero)}${td(money(s.day), 1, 0, zero)}${td(money(s.cum), 1, 1, zero)}${td(int(s.count), 1, 0, zero)}${td(pct(s.count, s.sales), 1, 0, zero)}</tr>`;
-      });
+  h += `<p style="${F}margin:0 0 14px">Maji Foundation donations for <b>${fmtDay(A.latest)}</b>: <b>${money(A.tot.day)}</b> (${int(A.tot.dayCount)} donations). Cumulative since ${fmtDay(A.ids[0])}: <b>${money(A.tot.cum)}</b> from ${int(A.tot.count)} donations.</p>`;
+
+  // 1) DM summary
+  h += `<p style="${F}margin:0 0 6px;font-weight:bold;font-size:12pt;color:${C.head}">DM Summary</p>` + tbl;
+  h += head([["DM"], ["Stores", 1], [day, 1], ["Cumulative", 1], ["Donations", 1], ["Rate", 1]]);
+  dmRows.forEach(d => { h += `<tr>${cell(esc(d.dm), { b: 1 })}${cell(d.stores, { r: 1 })}${cell(money(d.day), { r: 1 })}${cell(money(d.cum), { r: 1, b: 1 })}${cell(int(d.count), { r: 1 })}${cell(pct(d.count, d.sales), { r: 1 })}</tr>`; });
+  h += `<tr>${cell("Total", { b: 1, bg: C.total, c: "#fff" })}${cell(Object.keys(A.stores).length, { r: 1, b: 1, bg: C.total, c: "#fff" })}${totals.map(v => cell(v, { r: 1, b: 1, bg: C.total, c: "#fff" })).join("")}</tr></table>`;
+
+  // 2) By store, rolled up by DM
+  h += `<p style="${F}margin:18px 0 6px;font-weight:bold;font-size:12pt;color:${C.head}">By Store &amp; DM</p>` + tbl;
+  h += head([["Store"], ["Name"], [day, 1], ["Cumulative", 1], ["Donations", 1], ["Rate", 1]]);
+  dmRows.forEach(d => {
+    h += `<tr>${cell(esc(d.dm), { b: 1, bg: C.dm, span: 6 })}</tr>`;
+    Object.values(A.stores).filter(s => s.dm === d.dm).sort((a, b) => b.cum - a.cum).forEach(s => {
+      const bg = s.cum === 0 ? C.zero : "";
+      h += `<tr>${cell(esc(s.store), { bg })}${cell(esc(s.name), { bg })}${cell(money(s.day), { r: 1, bg })}${cell(money(s.cum), { r: 1, bg })}${cell(int(s.count), { r: 1, bg })}${cell(pct(s.count, s.sales), { r: 1, bg })}</tr>`;
     });
-    h += `</table><p style="${F}font-size:11px;color:#888;margin:6px 0 0">Red rows = no donations yet in this period. Rate = donations ÷ report sales.</p>`;
-  }
+    h += `<tr>${cell(esc(d.dm) + " Total", { b: 1, bg: C.sub, span: 2 })}${[money(d.day), money(d.cum), int(d.count), pct(d.count, d.sales)].map(v => cell(v, { r: 1, b: 1, bg: C.sub })).join("")}</tr>`;
+  });
+  h += `<tr>${cell("Grand Total", { b: 1, bg: C.total, c: "#fff", span: 2 })}${totals.map(v => cell(v, { r: 1, b: 1, bg: C.total, c: "#fff" })).join("")}</tr></table>`;
+  h += `<p style="${F}font-size:9pt;color:#777;margin:6px 0 0">Shaded rows = no donations yet. Rate = donations ÷ report sales.</p>`;
   h += `</div>`;
   return h;
 }
@@ -551,42 +517,19 @@ function emailText(A) {
   Object.values(A.dms).sort((a, b) => b.cum - a.cum).forEach(d => L.push(`- ${d.dm}: ${money(d.cum)} (${money(d.day)} on ${shortDay(A.latest)})`));
   return L.join("\r\n");
 }
-function recipients(A) {
-  const cc = $("emailCc").value.split(/[;,]/).map(s => s.trim()).filter(Boolean);
-  if ($("ccDms").checked) Object.values(A.dms).forEach(d => d.emails.forEach(e => { if (!cc.includes(e)) cc.push(e); }));
-  return { to: $("emailTo").value.split(/[;,]/).map(s => s.trim()).filter(Boolean).join(";"), cc: cc.join(";") };
-}
 async function copyRich(A) {
   const html = emailHtml(A), text = emailText(A);
+  $("emailScratch").innerHTML = html;
   try {
     await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
     return true;
   } catch {
     // fallback: select the preview and copy
-    const r = document.createRange(); r.selectNodeContents($("emailPreview"));
+    const r = document.createRange(); r.selectNodeContents($("emailScratch"));
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     const ok = document.execCommand("copy"); s.removeAllRanges(); return ok;
   }
 }
-$("copyBtn").addEventListener("click", async () => { const A = lastA || aggregate(); if (!A.ids.length) return toast("No data yet"); toast(await copyRich(A) ? "Formatted email copied. Paste into Outlook." : "Copy failed. Select the preview and copy manually."); });
-$("outlookBtn").addEventListener("click", async () => {
-  const A = lastA || aggregate(); if (!A.ids.length) return toast("No data yet");
-  const copied = await copyRich(A);
-  const { to, cc } = recipients(A);
-  const subject = $("emailSubject").value;
-  let url = "";
-  // mail apps cut off long links: send the full text summary if it fits, otherwise a short line
-  // when the tables are on the clipboard, start the body empty so the paste isn't duplicated
-  const bodies = copied ? [""] : [emailText(A) + "\r\n\r\n", `Maji donations: ${money(A.tot.day)} on ${fmtDay(A.latest)}, ${money(A.tot.cum)} cumulative.\r\n\r\n`];
-  for (const body of bodies) {
-    url = "mailto:" + encodeURIComponent(to).replace(/%3B/g, ";") + "?" + (cc ? "cc=" + encodeURIComponent(cc).replace(/%3B/g, ";") + "&" : "") +
-      "subject=" + encodeURIComponent(subject) + (body ? "&body=" + encodeURIComponent(body) : "");
-    if (url.length <= 1900) break;
-  }
-  window.location.href = url;
-  toast(copied ? "Draft opened. Click into the body and press Ctrl+V to paste the tables." : "Draft opened. Use “Copy formatted email”, then paste.", 6000);
-});
-
 window.__maji = { parseReport, aggregate, dayStoreTotals, emailHtml };   // for debugging
 </script>
 </body>
