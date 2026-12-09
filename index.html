@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Maji Donation Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1117;--surface:#181c26;--surface2:#1e2333;--border:#2a3045;
+  --accent:#f0a500;--green:#3dd68c;--red:#e05c5c;--blue:#5aa9f0;--text:#e8eaf0;--muted:#6b7585;
+  --mono:'JetBrains Mono',monospace;--display:'Syne',sans-serif;
+}
+body{background:var(--bg);color:var(--text);font-family:var(--display);min-height:100vh;padding:32px 20px 60px;display:flex;flex-direction:column;align-items:center;}
+.header{text-align:center;margin-bottom:28px;}
+.header h1{font-size:22px;font-weight:800;letter-spacing:1px;}
+.header p{font-size:11px;font-family:var(--mono);color:var(--muted);margin-top:6px;}
+.tags{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
+.tag{display:inline-block;background:rgba(107,117,133,0.15);color:var(--muted);font-family:var(--mono);font-size:10px;font-weight:600;padding:3px 10px;border-radius:20px;letter-spacing:1px;}
+.tag.ok{background:rgba(61,214,140,0.12);color:var(--green);}
+.tag.warn{background:rgba(240,165,0,0.12);color:var(--accent);}
+.tag.err{background:rgba(224,92,92,0.12);color:var(--red);}
+.wrap{width:100%;max-width:1100px;display:flex;flex-direction:column;gap:16px;}
+
+.drop-zone{border:2px dashed var(--border);border-radius:10px;padding:34px 24px;text-align:center;cursor:pointer;transition:all 0.15s;background:var(--surface);}
+.drop-zone:hover,.drop-zone.over{border-color:var(--accent);background:rgba(240,165,0,0.04);}
+.drop-zone input{display:none;}
+.drop-icon{font-size:30px;display:block;margin-bottom:8px;}
+.drop-title{font-size:15px;font-weight:700;margin-bottom:4px;}
+.drop-hint{font-size:11px;font-family:var(--mono);color:var(--muted);}
+
+.queue{display:flex;flex-direction:column;gap:8px;}
+.queue-item{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;display:flex;align-items:center;gap:12px;font-size:12px;font-family:var(--mono);flex-wrap:wrap;}
+.queue-item .fname{flex:1;min-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.queue-item .meta{color:var(--muted);}
+.sp{font-size:10px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap;font-family:var(--mono);}
+.s-new{background:rgba(61,214,140,0.15);color:var(--green);}
+.s-replace{background:rgba(240,165,0,0.15);color:var(--accent);}
+.s-error{background:rgba(224,92,92,0.15);color:var(--red);}
+.s-saved{background:rgba(90,169,240,0.15);color:var(--blue);}
+
+.btn{padding:12px 18px;border-radius:8px;border:none;cursor:pointer;font-family:var(--display);font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;transition:all 0.15s;}
+.btn-primary{background:var(--accent);color:#000;}
+.btn-primary:hover{background:#ffc333;}
+.btn-primary:disabled{background:#3a3206;color:#5c4d00;cursor:not-allowed;}
+.btn-green{background:var(--green);color:#000;}
+.btn-green:hover{background:#5aeaa6;}
+.btn-ghost{background:var(--surface2);color:var(--muted);border:1px solid var(--border);}
+.btn-ghost:hover{color:var(--text);}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;}
+.btn-row .btn{flex:1;min-width:180px;}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;}
+.kpi .lbl{font-family:var(--mono);font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);}
+.kpi .val{font-size:24px;font-weight:800;margin-top:6px;}
+.kpi .sub{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:4px;}
+.kpi .val.accent{color:var(--accent);}
+.kpi .val.green{color:var(--green);}
+
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+.panel-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.panel-header h2{font-size:13px;font-weight:700;}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--muted);}
+.controls select,.controls input,.field input,.field textarea{background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:5px 8px;font-family:var(--mono);font-size:11px;}
+.controls select:focus,.controls input:focus,.field input:focus,.field textarea:focus{outline:none;border-color:var(--accent);}
+.tabs{display:flex;gap:4px;}
+.tab{background:none;border:1px solid transparent;color:var(--muted);font-family:var(--display);font-weight:700;font-size:12px;padding:6px 12px;border-radius:6px;cursor:pointer;letter-spacing:.5px;}
+.tab.active{background:var(--surface2);border-color:var(--border);color:var(--text);}
+.count{font-family:var(--mono);font-size:11px;background:rgba(240,165,0,0.12);color:var(--accent);padding:2px 9px;border-radius:20px;}
+
+.table-scroll{overflow-x:auto;}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;}
+thead tr{background:var(--surface2);}
+th{padding:8px 10px;text-align:left;color:var(--muted);font-size:9px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;}
+th.num,td.num{text-align:right;}
+td{padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
+tr:last-child td{border-bottom:none;}
+tbody tr:hover td{background:rgba(255,255,255,0.02);}
+td.num{font-weight:600;}
+td.money{color:var(--green);}
+td.muted,.muted{color:var(--muted);}
+tr.group td{background:var(--surface2);color:var(--accent);font-weight:700;font-size:10px;letter-spacing:1px;text-transform:uppercase;}
+tr.total td{background:var(--surface2);font-weight:700;border-top:1px solid var(--border);}
+.del{background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;font-family:var(--mono);font-size:10px;cursor:pointer;}
+.del:hover{color:var(--red);border-color:var(--red);}
+.bar{display:inline-block;height:6px;border-radius:3px;background:var(--accent);vertical-align:middle;margin-right:6px;opacity:.8}
+
+.email-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 16px;}
+.field{display:flex;flex-direction:column;gap:5px;}
+.field.full{grid-column:1/-1;}
+.field label{font-family:var(--mono);font-size:9px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);}
+.check{font-family:var(--mono);font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px;}
+.preview{background:#fff;color:#222;margin:0 16px 14px;border-radius:8px;padding:16px;max-height:420px;overflow:auto;}
+.hint{font-size:11px;font-family:var(--mono);color:var(--muted);text-align:center;line-height:1.8;padding:10px 16px;border-top:1px solid var(--border);}
+.empty{padding:36px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--muted);}
+
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:10px 18px;border-radius:8px;opacity:0;transition:all .2s;pointer-events:none;z-index:9;max-width:90vw;}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+@media (max-width:700px){.email-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>💧 Maji Donation Tracker</h1>
+  <p>Drop the daily Menu Item Comparison report · cumulative by store &amp; DM</p>
+  <div class="tags">
+    <span class="tag" id="dbTag">Firebase: connecting…</span>
+    <span class="tag" id="findmiTag">FindMi: loading…</span>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- Upload -->
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept=".xls,.xlsx,.csv" multiple>
+    <span class="drop-icon">📥</span>
+    <div class="drop-title">Drop today's report here</div>
+    <div class="drop-hint">Report_MM.DD.xls · you can drop several days at once · re-dropping a day replaces it</div>
+  </div>
+  <div class="queue" id="queue"></div>
+  <div class="btn-row" id="saveRow" style="display:none">
+    <button class="btn btn-primary" id="saveBtn">⚡ Save to Firebase</button>
+    <button class="btn btn-ghost" id="clearQueueBtn">✕ Clear</button>
+  </div>
+
+  <!-- KPIs -->
+  <div class="kpis" id="kpis"></div>
+
+  <!-- Data -->
+  <div class="panel">
+    <div class="panel-header">
+      <div class="tabs">
+        <button class="tab active" data-view="dm">By DM</button>
+        <button class="tab" data-view="store">By Store</button>
+        <button class="tab" data-view="days">Days</button>
+      </div>
+      <div class="controls">
+        From <select id="fromSel"></select>
+        To <select id="toSel"></select>
+        <select id="dmFilter"><option value="">All DMs</option></select>
+        <button class="del" id="refreshFindmi" title="Reload store → DM alignment from FindMi">↻ FindMi</button>
+      </div>
+    </div>
+    <div class="table-scroll" id="tableArea"><div class="empty">No data yet. Drop a report above.</div></div>
+  </div>
+
+  <!-- Email -->
+  <div class="panel">
+    <div class="panel-header">
+      <h2>✉️ Email</h2>
+      <span class="count" id="emailRange">—</span>
+    </div>
+    <div class="email-grid">
+      <div class="field"><label>To</label><input id="emailTo" placeholder="name@dossaniparadise.com; …"></div>
+      <div class="field"><label>CC</label><input id="emailCc" placeholder="optional"></div>
+      <div class="field"><label>Subject</label><input id="emailSubject"></div>
+      <div class="field" style="justify-content:flex-end;gap:8px">
+        <label class="check"><input type="checkbox" id="ccDms"> CC all DMs (emails from FindMi)</label>
+        <label class="check"><input type="checkbox" id="incStores" checked> Include store detail table</label>
+      </div>
+      <div class="field full"><label>Note at top (optional)</label><textarea id="emailNote" rows="2" placeholder="e.g. Great push yesterday, team. Keep asking every guest!"></textarea></div>
+    </div>
+    <div class="preview" id="emailPreview"></div>
+    <div class="btn-row" style="padding:0 16px 14px">
+      <button class="btn btn-green" id="outlookBtn">📧 Open in Outlook</button>
+      <button class="btn btn-ghost" id="copyBtn">⧉ Copy formatted email</button>
+    </div>
+    <div class="hint">“Open in Outlook” starts the draft and copies the formatted tables. Click into the email body and press <b>Ctrl+V</b> to paste them.</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* ───────────── Config ───────────── */
+const firebaseConfig = {
+  apiKey: "AIzaSyCztAAEfNx8Mg9pJRaof72WnfmKtV8gA-k",
+  authDomain: "majitracker.firebaseapp.com",
+  projectId: "majitracker",
+  storageBucket: "majitracker.firebasestorage.app",
+  messagingSenderId: "591871079272",
+  appId: "1:591871079272:web:4c47c3e3ac04b011f6dcdd"
+};
+const FINDMI_API = "https://alignment-api-khaki.vercel.app/api/dpm-alignment";
+const DAYS_COLLECTION = "majiDays";       // one doc per business day, id = YYYY-MM-DD
+const SETTINGS_DOC = ["majiSettings", "email"];
+const UNASSIGNED = "Unassigned in FindMi";
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+/* ───────────── State ───────────── */
+let days = {};            // id -> parsed day doc
+let findmi = { stores: {}, ok: false };   // storeNumber -> {name, dms:[{name,email}], director}
+let pending = [];         // parsed files waiting to save
+let view = "dm";
+let sort = { key: "cum", dir: -1 };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const money = n => "$" + (Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const int = n => Math.round(n).toLocaleString("en-US");
+const pct = (a, b) => b ? (a / b * 100).toFixed(2) + "%" : "—";
+const normStore = v => String(v ?? "").trim().replace(/\.0+$/, "").replace(/^0+(?=\d)/, "");
+const fmtDay = id => { const [y, m, d] = id.split("-"); return `${+m}/${+d}/${y}`; };
+const shortDay = id => { const [, m, d] = id.split("-"); return `${+m}/${+d}`; };
+function toast(msg, ms = 2800) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms); }
+function setTag(id, text, cls) { const t = $(id); t.textContent = text; t.className = "tag " + (cls || ""); }
+
+/* ───────────── Excel parser ─────────────
+   Layout (Menu Item Comparison - Quantity Sold):
+   - a cell "MM/DD/YYYY to MM/DD/YYYY"
+   - header row with "Menu Item" then store numbers, then "Average", "Total"
+   - "Avg Price" label above the header; each item's price sits in that column on the row below the item
+   - "Report Sales" row + one row per DONATION item                                                 */
+function parseReport(rows, fileName) {
+  let start = null, end = null, hdr = -1, nameCol = -1, priceCol = -1;
+  const dateRe = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s*to\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i;
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const v = String(rows[r][c] ?? "").trim();
+      if (!start) { const m = v.match(dateRe); if (m) { start = `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`; end = `${m[6]}-${m[4].padStart(2,"0")}-${m[5].padStart(2,"0")}`; } }
+      if (v === "Menu Item" && hdr < 0) { hdr = r; nameCol = c; }
+      if (v === "Avg Price" && priceCol < 0) priceCol = c;
+    }
+  }
+  if (hdr < 0) throw new Error("Couldn't find the 'Menu Item' header row. Is this the Menu Item Comparison report?");
+  if (!start) throw new Error("Couldn't find the report date range (MM/DD/YYYY to MM/DD/YYYY).");
+
+  const storeCols = [];
+  rows[hdr].forEach((v, c) => {
+    if (c <= nameCol) return;
+    const s = String(v ?? "").trim();
+    if (s && /^\d+(\.0+)?$/.test(s)) storeCols.push({ c, store: normStore(s) });
+  });
+  if (!storeCols.length) throw new Error("No store numbers found in the header row.");
+
+  const sales = {}; const items = [];
+  const skip = new Set(["menu item", "other selected items", "total", ""]);
+  for (let r = hdr + 1; r < rows.length; r++) {
+    const name = String(rows[r][nameCol] ?? "").trim();
+    if (skip.has(name.toLowerCase())) continue;
+    const qty = {}; let any = false;
+    storeCols.forEach(({ c, store }) => { const n = Number(rows[r][c]); if (rows[r][c] !== "" && !isNaN(n)) { qty[store] = n; any = true; } });
+    if (!any) continue;
+    if (/^report sales$/i.test(name)) { Object.assign(sales, qty); continue; }
+    // price: same row or the next couple of rows in the Avg Price column, else parse "$N" from the name
+    let price = NaN;
+    for (let k = 0; k <= 2 && isNaN(price) && priceCol >= 0; k++) { const v = rows[r + k]?.[priceCol]; if (v !== "" && v != null && !isNaN(Number(v))) price = Number(v); }
+    if (isNaN(price)) { const m = name.match(/\$\s*(\d+(\.\d+)?)/); price = m ? Number(m[1]) : 0; }
+    items.push({ name, price, qty });
+  }
+  if (!items.length) throw new Error("No donation item rows found.");
+  return { id: start, start, end, fileName, sales, items, stores: storeCols.map(s => s.store) };
+}
+
+/* per-store totals for one day */
+function dayStoreTotals(d) {
+  const out = {};
+  const touch = s => out[s] ??= { count: 0, dollars: 0, sales: 0, byItem: {} };
+  (d.stores || Object.keys(d.sales || {})).forEach(touch);
+  Object.entries(d.sales || {}).forEach(([s, n]) => { touch(s).sales += n; });
+  (d.items || []).forEach(it => Object.entries(it.qty || {}).forEach(([s, q]) => {
+    const t = touch(s); t.count += q; t.dollars += q * (it.price || 0); t.byItem[it.name] = (t.byItem[it.name] || 0) + q;
+  }));
+  return out;
+}
+
+/* ───────────── Upload flow ───────────── */
+const dz = $("dropZone"), fi = $("fileInput");
+dz.addEventListener("click", () => fi.click());
+dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); handleFiles(e.dataTransfer.files); });
+fi.addEventListener("change", () => { handleFiles(fi.files); fi.value = ""; });
+
+async function handleFiles(fileList) {
+  const files = Array.from(fileList);   // copy first: the input's FileList empties when we reset it
+  for (const f of files) {
+    try {
+      const buf = await f.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
+      const parsed = parseReport(rows, f.name);
+      pending = pending.filter(p => p.id !== parsed.id);
+      pending.push(parsed);
+    } catch (err) {
+      pending.push({ error: err.message, fileName: f.name });
+    }
+  }
+  pending.sort((a, b) => (a.id || "").localeCompare(b.id || ""));
+  renderQueue();
+}
+
+function renderQueue() {
+  const q = $("queue");
+  q.innerHTML = pending.map(p => {
+    if (p.error) return `<div class="queue-item"><span class="fname">${esc(p.fileName)}</span><span class="meta">${esc(p.error)}</span><span class="sp s-error">ERROR</span></div>`;
+    const tot = Object.values(dayStoreTotals(p)).reduce((a, t) => (a.c += t.count, a.d += t.dollars, a), { c: 0, d: 0 });
+    const status = p.saved ? `<span class="sp s-saved">SAVED</span>` : days[p.id] ? `<span class="sp s-replace">REPLACES ${shortDay(p.id)}</span>` : `<span class="sp s-new">NEW DAY</span>`;
+    const span = p.end && p.end !== p.start ? ` → ${fmtDay(p.end)}` : "";
+    return `<div class="queue-item"><span class="fname">${esc(p.fileName)}</span><span class="meta">${fmtDay(p.start)}${span} · ${p.stores.length} stores · ${int(tot.c)} donations · ${money(tot.d)}</span>${status}</div>`;
+  }).join("");
+  const savable = pending.some(p => !p.error && !p.saved);
+  $("saveRow").style.display = pending.length ? "flex" : "none";
+  $("saveBtn").disabled = !savable;
+}
+
+$("clearQueueBtn").addEventListener("click", () => { pending = []; renderQueue(); });
+$("saveBtn").addEventListener("click", async () => {
+  const btn = $("saveBtn"); btn.disabled = true; btn.textContent = "Saving…";
+  let n = 0;
+  try {
+    for (const p of pending) {
+      if (p.error || p.saved) continue;
+      const { id, start, end, fileName, sales, items, stores } = p;
+      await setDoc(doc(db, DAYS_COLLECTION, id), { id, start, end, fileName, sales, items, stores, uploadedAt: new Date().toISOString() });
+      p.saved = true; n++;
+    }
+    toast(`Saved ${n} day${n === 1 ? "" : "s"} to Firebase`);
+  } catch (err) {
+    toast("Save failed: " + err.message, 6000);
+  }
+  btn.textContent = "⚡ Save to Firebase";
+  renderQueue();
+});
+
+/* ───────────── Firebase live data ───────────── */
+onSnapshot(collection(db, DAYS_COLLECTION), snap => {
+  days = {}; snap.forEach(d => { days[d.id] = d.data(); });
+  setTag("dbTag", `Firebase: live · ${Object.keys(days).length} day${Object.keys(days).length === 1 ? "" : "s"}`, "ok");
+  buildRangeSelects(); renderQueue(); renderAll();
+}, err => { setTag("dbTag", "Firebase: " + (err.code || "error"), "err"); console.error(err); toast("Firebase error: " + err.message, 8000); });
+
+/* email settings (To/CC/flags) shared in Firestore so they stick for everyone */
+const settingsRef = doc(db, ...SETTINGS_DOC);
+getDoc(settingsRef).then(s => {
+  const v = s.exists() ? s.data() : {};
+  $("emailTo").value = v.to || ""; $("emailCc").value = v.cc || "";
+  $("ccDms").checked = !!v.ccDms; $("incStores").checked = v.incStores !== false;
+  renderEmail();
+}).catch(() => {});
+let saveT;
+function saveSettings() { clearTimeout(saveT); saveT = setTimeout(() => setDoc(settingsRef, { to: $("emailTo").value.trim(), cc: $("emailCc").value.trim(), ccDms: $("ccDms").checked, incStores: $("incStores").checked }).catch(() => {}), 600); }
+["emailTo", "emailCc"].forEach(id => $(id).addEventListener("input", () => { saveSettings(); }));
+["ccDms", "incStores"].forEach(id => $(id).addEventListener("change", () => { saveSettings(); renderEmail(); }));
+["emailNote", "emailSubject"].forEach(id => $(id).addEventListener("input", () => { if (id === "emailSubject") $(id).dataset.edited = "1"; renderEmail(); }));
+
+/* ───────────── FindMi (live) ───────────── */
+async function loadFindmi() {
+  setTag("findmiTag", "FindMi: loading…");
+  try {
+    const res = await fetch(FINDMI_API + "?_=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const coaches = data.areaCoaches || {}, directors = data.directors || {}, rest = data.restaurants || {};
+    const stores = {};
+    Object.values(rest).forEach(r => {
+      if (!r || !r.storeNumber) return;
+      let ids = Array.isArray(r.assignedAreaCoachIds) ? r.assignedAreaCoachIds
+        : (r.assignedAreaCoachIds && typeof r.assignedAreaCoachIds === "object") ? Object.values(r.assignedAreaCoachIds)
+        : r.assignedAreaCoachId ? [r.assignedAreaCoachId] : [];
+      ids = ids.filter((id, i) => id && ids.indexOf(id) === i && coaches[id]);
+      stores[normStore(r.storeNumber)] = {
+        name: r.storeName || "",
+        dms: ids.map(id => ({ name: coaches[id].name || "", email: coaches[id].email || "" })),
+        director: (directors[r.assignedDirectorId] || {}).name || ""
+      };
+    });
+    findmi = { stores, ok: true, at: new Date() };
+    setTag("findmiTag", `FindMi: live · ${Object.keys(stores).length} stores`, "ok");
+  } catch (err) {
+    findmi.ok = false;
+    setTag("findmiTag", "FindMi: offline (" + err.message + ")", "err");
+  }
+  renderAll();
+}
+$("refreshFindmi").addEventListener("click", loadFindmi);
+loadFindmi();
+setInterval(loadFindmi, 5 * 60 * 1000);   // stay current while the page is open
+
+const storeInfo = s => findmi.stores[s] || { name: "", dms: [], director: "" };
+const dmName = s => { const d = storeInfo(s).dms; return d.length ? d.map(x => x.name).join(" / ") : UNASSIGNED; };
+
+/* ───────────── Aggregation ───────────── */
+function buildRangeSelects() {
+  const ids = Object.keys(days).sort();
+  const f = $("fromSel"), t = $("toSel");
+  const keepF = f.value, keepT = t.value;
+  const opts = ids.map(id => `<option value="${id}">${fmtDay(id)}</option>`).join("");
+  f.innerHTML = opts; t.innerHTML = opts;
+  f.value = ids.includes(keepF) ? keepF : ids[0] || "";
+  // follow the newest day automatically unless the user picked an older end date
+  t.value = (keepT && ids.includes(keepT) && t.dataset.pinned) ? keepT : ids[ids.length - 1] || "";
+}
+$("fromSel").addEventListener("change", renderAll);
+$("toSel").addEventListener("change", () => { $("toSel").dataset.pinned = "1"; renderAll(); });
+$("dmFilter").addEventListener("change", renderAll);
+
+function aggregate() {
+  const from = $("fromSel").value, to = $("toSel").value;
+  const ids = Object.keys(days).sort().filter(id => id >= from && id <= to);
+  const latest = ids[ids.length - 1];
+  const stores = {};
+  const itemNames = [];
+  ids.forEach(id => {
+    (days[id].items || []).forEach(it => { if (!itemNames.includes(it.name)) itemNames.push(it.name); });
+    Object.entries(dayStoreTotals(days[id])).forEach(([s, t]) => {
+      const a = stores[s] ??= { store: s, count: 0, cum: 0, sales: 0, day: 0, dayCount: 0, daySales: 0, byItem: {}, daysIn: 0 };
+      a.count += t.count; a.cum += t.dollars; a.sales += t.sales; a.daysIn++;
+      Object.entries(t.byItem).forEach(([k, v]) => a.byItem[k] = (a.byItem[k] || 0) + v);
+      if (id === latest) { a.day = t.dollars; a.dayCount = t.count; a.daySales = t.sales; }
+    });
+  });
+  Object.values(stores).forEach(a => { const i = storeInfo(a.store); a.name = i.name; a.dm = dmName(a.store); a.director = i.director; a.rate = a.sales ? a.count / a.sales : 0; });
+  const dms = {};
+  Object.values(stores).forEach(a => {
+    const d = dms[a.dm] ??= { dm: a.dm, stores: 0, count: 0, cum: 0, sales: 0, day: 0, dayCount: 0, byItem: {}, emails: [] };
+    d.stores++; d.count += a.count; d.cum += a.cum; d.sales += a.sales; d.day += a.day; d.dayCount += a.dayCount;
+    Object.entries(a.byItem).forEach(([k, v]) => d.byItem[k] = (d.byItem[k] || 0) + v);
+    storeInfo(a.store).dms.forEach(x => { if (x.email && !d.emails.includes(x.email)) d.emails.push(x.email); });
+  });
+  Object.values(dms).forEach(d => d.rate = d.sales ? d.count / d.sales : 0);
+  const tot = Object.values(stores).reduce((t, a) => (t.count += a.count, t.cum += a.cum, t.sales += a.sales, t.day += a.day, t.dayCount += a.dayCount, t), { count: 0, cum: 0, sales: 0, day: 0, dayCount: 0 });
+  // previous day for the trend line
+  const prev = ids[ids.length - 2];
+  tot.prevDay = prev ? Object.values(dayStoreTotals(days[prev])).reduce((s, t) => s + t.dollars, 0) : null;
+  return { ids, latest, from, to, stores, dms, tot, itemNames };
+}
+
+/* ───────────── Rendering ───────────── */
+document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
+  view = b.dataset.view; renderAll();
+}));
+
+function sorter(rows) {
+  const { key, dir } = sort;
+  return rows.sort((a, b) => {
+    const x = a[key], y = b[key];
+    if (typeof x === "string" || typeof y === "string") return dir * String(x).localeCompare(String(y), undefined, { numeric: true });
+    return dir * ((x || 0) - (y || 0));
+  });
+}
+function th(key, label, num) { const arrow = sort.key === key ? (sort.dir < 0 ? " ▾" : " ▴") : ""; return `<th class="${num ? "num" : ""}" data-sort="${key}">${label}${arrow}</th>`; }
+
+function renderAll() {
+  const A = aggregate();
+  // DM filter options
+  const dmSel = $("dmFilter"), keep = dmSel.value;
+  dmSel.innerHTML = `<option value="">All DMs</option>` + Object.keys(A.dms).sort().map(d => `<option>${esc(d)}</option>`).join("");
+  dmSel.value = Object.keys(A.dms).includes(keep) ? keep : "";
+
+  // KPIs
+  if (!A.ids.length) {
+    $("kpis").innerHTML = ""; $("tableArea").innerHTML = `<div class="empty">No data yet. Drop a report above.</div>`; renderEmail(A); return;
+  }
+  const trend = A.tot.prevDay == null ? "" : (A.tot.day >= A.tot.prevDay ? `▲ ${money(A.tot.day - A.tot.prevDay)} vs prior day` : `▼ ${money(A.tot.prevDay - A.tot.day)} vs prior day`);
+  const unassigned = Object.values(A.stores).filter(s => s.dm === UNASSIGNED).length;
+  $("kpis").innerHTML = `
+    <div class="kpi"><div class="lbl">Latest day · ${fmtDay(A.latest)}</div><div class="val accent">${money(A.tot.day)}</div><div class="sub">${int(A.tot.dayCount)} donations · ${trend}</div></div>
+    <div class="kpi"><div class="lbl">Cumulative · ${A.ids.length} day${A.ids.length > 1 ? "s" : ""}</div><div class="val green">${money(A.tot.cum)}</div><div class="sub">${fmtDay(A.ids[0])} – ${fmtDay(A.latest)}</div></div>
+    <div class="kpi"><div class="lbl">Donations</div><div class="val">${int(A.tot.count)}</div><div class="sub">${pct(A.tot.count, A.tot.sales)} of report sales</div></div>
+    <div class="kpi"><div class="lbl">Stores</div><div class="val">${Object.keys(A.stores).length}</div><div class="sub">${Object.keys(A.dms).filter(d => d !== UNASSIGNED).length} DMs${unassigned ? ` · <span style="color:var(--red)">${unassigned} not in FindMi</span>` : ""}</div></div>`;
+
+  const dmF = $("dmFilter").value;
+  let html = "";
+  if (view === "dm") {
+    const rows = sorter(Object.values(A.dms).filter(d => !dmF || d.dm === dmF));
+    const max = Math.max(...rows.map(r => r.cum), 1);
+    html = `<table><thead><tr>${th("dm", "DM")}${th("stores", "Stores", 1)}${th("day", "Latest day", 1)}${th("cum", "Cumulative $", 1)}${th("count", "Donations", 1)}${A.itemNames.map(n => `<th class="num">${esc(n.replace(/^DONATION - /i, ""))}</th>`).join("")}${th("rate", "Rate", 1)}</tr></thead><tbody>` +
+      rows.map(d => `<tr><td>${d.dm === UNASSIGNED ? `<span style="color:var(--red)">${esc(d.dm)}</span>` : esc(d.dm)}</td><td class="num">${d.stores}</td><td class="num money">${money(d.day)}</td><td class="num money"><span class="bar" style="width:${Math.round(d.cum / max * 60)}px"></span>${money(d.cum)}</td><td class="num">${int(d.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(d.byItem[n] || 0)}</td>`).join("")}<td class="num">${pct(d.count, d.sales)}</td></tr>`).join("") +
+      totalRow(A, 1) + `</tbody></table>`;
+  } else if (view === "store") {
+    const rows = sorter(Object.values(A.stores).filter(s => !dmF || s.dm === dmF));
+    html = `<table><thead><tr>${th("store", "Store #")}${th("name", "Store")}${th("dm", "DM")}${th("day", "Latest day", 1)}${th("cum", "Cumulative $", 1)}${th("count", "Donations", 1)}${A.itemNames.map(n => `<th class="num">${esc(n.replace(/^DONATION - /i, ""))}</th>`).join("")}${th("sales", "Report sales", 1)}${th("rate", "Rate", 1)}</tr></thead><tbody>` +
+      rows.map(s => `<tr><td>${esc(s.store)}</td><td>${esc(s.name) || '<span class="muted">—</span>'}</td><td class="${s.dm === UNASSIGNED ? "" : "muted"}" ${s.dm === UNASSIGNED ? 'style="color:var(--red)"' : ""}>${esc(s.dm)}</td><td class="num money">${money(s.day)}</td><td class="num money">${money(s.cum)}</td><td class="num">${int(s.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(s.byItem[n] || 0)}</td>`).join("")}<td class="num muted">${int(s.sales)}</td><td class="num">${pct(s.count, s.sales)}</td></tr>`).join("") +
+      totalRow(A, 3) + `</tbody></table>`;
+  } else {
+    const ids = Object.keys(days).sort().reverse();
+    html = `<table><thead><tr><th>Business day</th><th>Report range</th><th>File</th><th class="num">Stores</th><th class="num">Donations</th><th class="num">$ Raised</th><th>Uploaded</th><th></th></tr></thead><tbody>` +
+      ids.map(id => { const d = days[id]; const t = Object.values(dayStoreTotals(d)).reduce((a, x) => (a.c += x.count, a.d += x.dollars, a), { c: 0, d: 0 });
+        return `<tr><td style="color:var(--accent);font-weight:600">${fmtDay(id)}</td><td class="muted">${fmtDay(d.start)} – ${fmtDay(d.end || d.start)}</td><td class="muted">${esc(d.fileName)}</td><td class="num">${(d.stores || []).length}</td><td class="num">${int(t.c)}</td><td class="num money">${money(t.d)}</td><td class="muted">${d.uploadedAt ? new Date(d.uploadedAt).toLocaleString() : ""}</td><td><button class="del" data-del="${id}">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
+  }
+  $("tableArea").innerHTML = html;
+  $("tableArea").querySelectorAll("th[data-sort]").forEach(h => h.addEventListener("click", () => {
+    const k = h.dataset.sort; sort = { key: k, dir: sort.key === k ? -sort.dir : (["dm", "name", "store"].includes(k) ? 1 : -1) }; renderAll();
+  }));
+  $("tableArea").querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
+    const id = b.dataset.del;
+    if (!confirm(`Delete ${fmtDay(id)} from Firebase? This removes that day from every total and can't be undone (you can re-drop the file).`)) return;
+    try { await deleteDoc(doc(db, DAYS_COLLECTION, id)); toast(`Deleted ${fmtDay(id)}`); } catch (e) { toast("Delete failed: " + e.message, 6000); }
+  }));
+  renderEmail(A);
+}
+function totalRow(A, pad) {
+  const dmF = $("dmFilter").value; if (dmF) return "";
+  return `<tr class="total"><td colspan="${pad === 1 ? 1 : 3}">Total</td>${pad === 1 ? `<td class="num">${Object.keys(A.stores).length}</td>` : ""}<td class="num money">${money(A.tot.day)}</td><td class="num money">${money(A.tot.cum)}</td><td class="num">${int(A.tot.count)}</td>${A.itemNames.map(n => `<td class="num">${int(Object.values(A.stores).reduce((s, x) => s + (x.byItem[n] || 0), 0))}</td>`).join("")}${pad === 1 ? "" : `<td class="num">${int(A.tot.sales)}</td>`}<td class="num">${pct(A.tot.count, A.tot.sales)}</td></tr>`;
+}
+
+/* ───────────── Email ───────────── */
+let lastA = null;
+function renderEmail(A) {
+  A = A || lastA || aggregate(); lastA = A;
+  if (!A.ids.length) { $("emailPreview").innerHTML = `<div style="color:#888;font-family:Arial">Upload a report to build the email.</div>`; $("emailRange").textContent = "—"; return; }
+  $("emailRange").textContent = `${fmtDay(A.ids[0])} – ${fmtDay(A.latest)}`;
+  if (!$("emailSubject").dataset.edited) $("emailSubject").value = `Maji Donations – ${fmtDay(A.latest)} (Cumulative ${money(A.tot.cum)})`;
+  $("emailPreview").innerHTML = emailHtml(A);
+}
+function emailHtml(A) {
+  const F = "font-family:Calibri,Arial,sans-serif;";
+  const TH = `style="${F}background:#1f2a44;color:#fff;padding:6px 10px;font-size:12px;text-align:left;border:1px solid #1f2a44"`;
+  const THR = `style="${F}background:#1f2a44;color:#fff;padding:6px 10px;font-size:12px;text-align:right;border:1px solid #1f2a44"`;
+  const td = (v, right, bold, bg) => `<td style="${F}padding:5px 10px;font-size:12px;border:1px solid #d9dde5;${right ? "text-align:right;" : ""}${bold ? "font-weight:bold;" : ""}${bg ? "background:" + bg + ";" : ""}">${v}</td>`;
+  const note = $("emailNote").value.trim();
+  const dmRows = Object.values(A.dms).sort((a, b) => b.cum - a.cum);
+  let h = `<div style="${F}font-size:13px;color:#222">`;
+  h += `<p style="${F}margin:0 0 10px">Team,</p>`;
+  if (note) h += `<p style="${F}margin:0 0 10px">${esc(note).replace(/\n/g, "<br>")}</p>`;
+  h += `<p style="${F}margin:0 0 12px">Maji donations for <b>${fmtDay(A.latest)}</b>: <b style="color:#0a7d43">${money(A.tot.day)}</b> (${int(A.tot.dayCount)} donations). Cumulative since ${fmtDay(A.ids[0])}: <b style="color:#0a7d43">${money(A.tot.cum)}</b> from ${int(A.tot.count)} donations (${pct(A.tot.count, A.tot.sales)} of sales).</p>`;
+  h += `<p style="${F}margin:14px 0 6px;font-weight:bold;font-size:14px">By DM</p>`;
+  h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th ${TH}>DM</th><th ${THR}>Stores</th><th ${THR}>${shortDay(A.latest)}</th><th ${THR}>Cumulative</th><th ${THR}>Donations</th><th ${THR}>Rate</th></tr>`;
+  dmRows.forEach((d, i) => { const bg = i % 2 ? "#f5f7fa" : ""; h += `<tr>${td(esc(d.dm), 0, 1, bg)}${td(d.stores, 1, 0, bg)}${td(money(d.day), 1, 0, bg)}${td(money(d.cum), 1, 1, bg)}${td(int(d.count), 1, 0, bg)}${td(pct(d.count, d.sales), 1, 0, bg)}</tr>`; });
+  h += `<tr>${td("Total", 0, 1, "#e8ecf3")}${td(Object.keys(A.stores).length, 1, 1, "#e8ecf3")}${td(money(A.tot.day), 1, 1, "#e8ecf3")}${td(money(A.tot.cum), 1, 1, "#e8ecf3")}${td(int(A.tot.count), 1, 1, "#e8ecf3")}${td(pct(A.tot.count, A.tot.sales), 1, 1, "#e8ecf3")}</tr></table>`;
+  if ($("incStores").checked) {
+    h += `<p style="${F}margin:18px 0 6px;font-weight:bold;font-size:14px">By Store</p>`;
+    h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr><th ${TH}>Store</th><th ${TH}>Name</th><th ${THR}>${shortDay(A.latest)}</th><th ${THR}>Cumulative</th><th ${THR}>Donations</th><th ${THR}>Rate</th></tr>`;
+    dmRows.forEach(d => {
+      h += `<tr><td colspan="6" style="${F}padding:6px 10px;font-size:12px;font-weight:bold;background:#fff4d6;border:1px solid #d9dde5">${esc(d.dm)}</td></tr>`;
+      Object.values(A.stores).filter(s => s.dm === d.dm).sort((a, b) => b.cum - a.cum).forEach(s => {
+        const zero = s.cum === 0 ? "#fdecec" : "";
+        h += `<tr>${td(esc(s.store), 0, 0, zero)}${td(esc(s.name), 0, 0, zero)}${td(money(s.day), 1, 0, zero)}${td(money(s.cum), 1, 1, zero)}${td(int(s.count), 1, 0, zero)}${td(pct(s.count, s.sales), 1, 0, zero)}</tr>`;
+      });
+    });
+    h += `</table><p style="${F}font-size:11px;color:#888;margin:6px 0 0">Red rows = no donations yet in this period. Rate = donations ÷ report sales.</p>`;
+  }
+  h += `</div>`;
+  return h;
+}
+function emailText(A) {
+  const L = [`Maji donations for ${fmtDay(A.latest)}: ${money(A.tot.day)} (${int(A.tot.dayCount)} donations)`,
+    `Cumulative since ${fmtDay(A.ids[0])}: ${money(A.tot.cum)} from ${int(A.tot.count)} donations`, "", "By DM (cumulative):"];
+  Object.values(A.dms).sort((a, b) => b.cum - a.cum).forEach(d => L.push(`- ${d.dm}: ${money(d.cum)} (${money(d.day)} on ${shortDay(A.latest)})`));
+  return L.join("\r\n");
+}
+function recipients(A) {
+  const cc = $("emailCc").value.split(/[;,]/).map(s => s.trim()).filter(Boolean);
+  if ($("ccDms").checked) Object.values(A.dms).forEach(d => d.emails.forEach(e => { if (!cc.includes(e)) cc.push(e); }));
+  return { to: $("emailTo").value.split(/[;,]/).map(s => s.trim()).filter(Boolean).join(";"), cc: cc.join(";") };
+}
+async function copyRich(A) {
+  const html = emailHtml(A), text = emailText(A);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+    return true;
+  } catch {
+    // fallback: select the preview and copy
+    const r = document.createRange(); r.selectNodeContents($("emailPreview"));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    const ok = document.execCommand("copy"); s.removeAllRanges(); return ok;
+  }
+}
+$("copyBtn").addEventListener("click", async () => { const A = lastA || aggregate(); if (!A.ids.length) return toast("No data yet"); toast(await copyRich(A) ? "Formatted email copied. Paste into Outlook." : "Copy failed. Select the preview and copy manually."); });
+$("outlookBtn").addEventListener("click", async () => {
+  const A = lastA || aggregate(); if (!A.ids.length) return toast("No data yet");
+  const copied = await copyRich(A);
+  const { to, cc } = recipients(A);
+  const subject = $("emailSubject").value;
+  let url = "";
+  // mail apps cut off long links: send the full text summary if it fits, otherwise a short line
+  // when the tables are on the clipboard, start the body empty so the paste isn't duplicated
+  const bodies = copied ? [""] : [emailText(A) + "\r\n\r\n", `Maji donations: ${money(A.tot.day)} on ${fmtDay(A.latest)}, ${money(A.tot.cum)} cumulative.\r\n\r\n`];
+  for (const body of bodies) {
+    url = "mailto:" + encodeURIComponent(to).replace(/%3B/g, ";") + "?" + (cc ? "cc=" + encodeURIComponent(cc).replace(/%3B/g, ";") + "&" : "") +
+      "subject=" + encodeURIComponent(subject) + (body ? "&body=" + encodeURIComponent(body) : "");
+    if (url.length <= 1900) break;
+  }
+  window.location.href = url;
+  toast(copied ? "Draft opened. Click into the body and press Ctrl+V to paste the tables." : "Draft opened. Use “Copy formatted email”, then paste.", 6000);
+});
+
+window.__maji = { parseReport, aggregate, dayStoreTotals, emailHtml };   // for debugging
+</script>
+</body>
+</html>
