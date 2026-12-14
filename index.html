@@ -249,7 +249,7 @@ const db = getFirestore(app);
 let recs = {};            // raw uploads from Firebase: key = "YYYY-MM-DD" (one day) or "YYYY-MM-DD_YYYY-MM-DD" (a range)
 let days = {};            // resolved, non-overlapping segments keyed by their last date (see resolve())
 let findmi = { stores: {}, ok: false };   // storeNumber -> {name, dms:[{name,email}], director}
-let view = "dm";
+let view = "dm", showExtra = false;
 let sort = { key: "cum", dir: -1 };
 
 const $ = id => document.getElementById(id);
@@ -391,7 +391,8 @@ function resolve(R) {
   const out = {}; segs.forEach(g => out[g.id] = g);
   return { days: out, info, coveredBy };
 }
-const segLabel = g => !g.block ? fmtDayW(g.end) : g.len === dayNum(g.end) - dayNum(g.start) + 1 ? `${shortDay(g.start)}–${shortDay(g.end)}` : g.dates.map(shortDay).join(", ");
+const gapNote = g => { const miss = datesIn(g.start, g.end).filter(d => !g.dates.includes(d)); return miss.length ? ` except ${miss.map(shortDay).join(", ")}` : ""; };
+const segLabel = g => !g.block ? fmtDayW(g.end) : `${shortDay(g.start)}–${shortDay(g.end)}${gapNote(g)}`;
 let recInfo = {}, covered = {};
 function rebuild() { const r = resolve(recs); days = r.days; recInfo = r.info; covered = r.coveredBy; }
 const sumAll = D => Object.values(D).filter(g => g.end >= GOAL.start).reduce((a, g) => a + shownDayTotal(g), 0);   // matches the goal total
@@ -424,7 +425,7 @@ function classify(p) {
   const sign = (delta >= 0 ? "+" : "−") + money(Math.abs(delta));
   if (inf.status === "overlap") return { status: "overlap", note: inf.note };
   if (inf.status === "covered") return { status: "covered", note: "Every day in it is already loaded, so nothing new to add" };
-  if (cur) return { status: "update", note: `Updates this report (${sign} toward the goal)` };
+  if (cur) return { status: "update", note: cur.partial ? `Replaces the partly-loaded ${fmtDay(p.start)} (${sign} toward the goal)` : `Replaces the earlier upload for these dates (${sign} toward the goal)` };
   if (range) { const n = inf.dates ? inf.dates.length : 0, all = n === datesIn(p.start, p.end).length;
     return { status: "new", note: `${datesIn(p.start, p.end).length} days${all ? "" : `, ${datesIn(p.start, p.end).length - n} already loaded, adds the other ${n}`} · ${sign} toward the goal` }; }
   return { status: "new", note: `New day · ${sign} toward the goal` };
@@ -861,18 +862,29 @@ function renderAll() {
       rows.map(s => `<tr><td>${esc(s.store)}</td><td>${esc(s.name) || '<span class="muted">—</span>'}</td><td class="${s.dm === UNASSIGNED ? "" : "muted"}" ${s.dm === UNASSIGNED ? 'style="color:var(--red)"' : ""}>${esc(s.dm)}</td><td class="num money">${money(s.day)}</td><td class="num money">${money(s.cum)}</td><td class="num">${int(s.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(s.byItem[n] || 0)}</td>`).join("")}<td class="num muted">${int(s.sales)}</td><td class="num">${s.raisedGoal ? (s.share * 100).toFixed(0) + "%" : '<span class="muted">—</span>'}</td></tr>`).join("") +
       totalRow(A, 3) + `</tbody></table>`;
   } else {
-    const keys = Object.keys(recs).sort((x, y) => (recs[y].end || y).localeCompare(recs[x].end || x) || y.localeCompare(x));
-    const tag = st => ({ used: '<span class="sp s-new">COUNTED</span>', covered: '<span class="sp s-saved">ALREADY COUNTED</span>', superseded: '<span class="sp s-saved">REPLACED</span>', overlap: '<span class="sp s-error">OVERLAP, NOT COUNTED</span>' }[st] || "");
-    html = `<table><thead><tr><th>Business day(s)</th><th>Status</th><th>File</th><th class="num">$ in report</th><th class="num">$ counted</th><th>Uploaded</th><th></th></tr></thead><tbody>` +
-      keys.map(k => { const r = recs[k], inf = recInfo[k] || {}, s0 = r.start || k, e0 = r.end || s0, inRep = dayTotal(r);
-        const lbl = s0 === e0 ? fmtDayW(s0) : `${fmtDayW(s0)} – ${fmtDayW(e0)} <span class="muted">(${datesIn(s0, e0).length} days)</span>`;
-        return `<tr><td style="color:var(--teal-700);font-weight:600">${lbl}${r.partial ? ' <span class="sp s-replace">PARTIAL</span>' : ""}</td><td>${tag(inf.status)} <span class="muted" style="font-size:12px">${esc(inf.status === "used" ? (s0 === e0 ? "" : inf.note) : inf.note || "")}</span></td><td class="muted">${esc(r.fileName)}</td><td class="num">${money(inRep)}</td><td class="num money">${inf.status === "used" ? money(inf.credited) : '<span class="muted">$0</span>'}</td><td class="muted">${r.uploadedAt ? new Date(r.uploadedAt).toLocaleString() : ""}</td><td><button class="del" data-del="${k}">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
+    // What counts: one row per counted day (or remaining range), newest first.
+    const segs = Object.values(days).sort((x, y) => y.end.localeCompare(x.end));
+    const dayLbl = g => !g.block ? fmtDayW(g.end) : g.len === dayNum(g.end) - dayNum(g.start) + 1
+      ? `${fmtDayW(g.start)} – ${fmtDayW(g.end)} <span class="muted" style="font-weight:400">· ${g.len} days</span>`
+      : `${shortDay(g.start)}–${shortDay(g.end)} <span class="muted" style="font-weight:400">except ${datesIn(g.start, g.end).filter(d => !g.dates.includes(d)).map(shortDay).join(", ")} · ${g.len} days</span>`;
+    html = `<table><thead><tr><th>Business day</th><th class="num">Raised</th><th class="num">Donations</th><th class="num">Stores giving</th><th>From file</th><th></th></tr></thead><tbody>` +
+      segs.map(g => { const T = Object.values(dayStoreTotals(g)); const raised = T.reduce((a, t) => a + t.dollars, 0), cnt = T.reduce((a, t) => a + t.count, 0), giving = T.filter(t => t.dollars > 0).length;
+        return `<tr><td style="color:var(--teal-700);font-weight:600">${dayLbl(g)}${g.partial ? ' <span class="muted" style="font-weight:400;font-size:12px">(partial day)</span>' : ""}</td><td class="num money">${money(raised)}</td><td class="num">${int(cnt)}</td><td class="num muted">${giving}</td><td class="muted">${esc(g.fileName || "")}</td><td><button class="del" data-del="${g.srcKey}" title="Delete this upload">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
+    // Uploads that aren't counted (replaced, duplicates of other reports, overlaps): tucked away.
+    const extra = Object.keys(recs).filter(k => (recInfo[k] || {}).status !== "used").sort().reverse();
+    if (extra.length) {
+      const why = st => ({ covered: "already counted in other uploads", superseded: "replaced by a fuller report", overlap: "overlaps another range, not counted" }[st] || "not counted");
+      html += `<div style="padding:10px 14px;border-top:1px solid var(--border);font-size:12.5px"><a href="#" id="toggleExtra" style="color:var(--teal-500)">${showExtra ? "Hide" : "Show"} ${extra.length} upload${extra.length > 1 ? "s" : ""} not counted</a>` +
+        (showExtra ? `<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">` + extra.map(k => { const r = recs[k], s0 = r.start || k, e0 = r.end || s0;
+          return `<div style="display:flex;gap:12px;align-items:center"><span style="min-width:200px">${s0 === e0 ? fmtDayW(s0) : `${shortDay(s0)}–${shortDay(e0)}`}</span><span class="muted" style="min-width:140px">${esc(r.fileName || "")}</span><span class="muted">${money(dayTotal(r))} · ${why((recInfo[k] || {}).status)}</span><button class="del" data-del="${k}" style="margin-left:auto">Delete</button></div>`; }).join("") + `</div>` : "") + `</div>`;
+    }
   }
   $("tableArea").innerHTML = html;
   requestAnimationFrame(() => { const t = $("tableArea"); $("scrollHint").classList.toggle("show", t.scrollWidth > t.clientWidth + 4); });
   $("tableArea").querySelectorAll("th[data-sort]").forEach(h => h.addEventListener("click", () => {
     const k = h.dataset.sort; sort = { key: k, dir: sort.key === k ? -sort.dir : (["dm", "name", "store"].includes(k) ? 1 : -1) }; renderAll();
   }));
+  const tg = $("tableArea").querySelector("#toggleExtra"); if (tg) tg.addEventListener("click", e => { e.preventDefault(); showExtra = !showExtra; renderAll(); });
   $("tableArea").querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
     const id = b.dataset.del;
     if (!confirm(`Delete the ${id.replace("_", " – ")} upload from Firebase? This removes that day from every total and can't be undone (you can re-drop the file).`)) return;
