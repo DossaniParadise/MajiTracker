@@ -219,11 +219,21 @@ const DAYS_COLLECTION = "majiDays";       // one doc per business day, id = YYYY
 // Shared settings (Firestore majiSettings/config): everyone sees the same, since there is no login.
 // Stores outside Bert's 28: in the data and selectable in Settings, but unticked until someone turns them on.
 const OTHER_STORES = ["2390", "3675", "4851", "6460", "9723", "11460", "13192", "20671", "22027", "23613", "24875", "25198", "25683", "26183", "26924", "27028", "27082", "27083", "27084", "27415", "27958", "28174", "28312", "28313", "28514", "28626", "28683"];
-const DEFAULTS = { goalAmount: 30000, goalStart: "2026-11-24", goalEnd: "2027-01-15",
+// Goal model: every DM's district goal = perStoreGoal × the number of (included) stores they have.
+// Stores in a district pool together toward that one number.
+const DEFAULTS = { perStoreGoal: 1200, goalStart: "2026-11-24", goalEnd: "2027-01-15",
   hideCoDMs: true, hiddenCoDMs: "Riad Amanullah", includeUnassigned: false, excludedStores: OTHER_STORES, includedStores: [] };
 let CFG = { ...DEFAULTS };
-const GOAL = { amount: DEFAULTS.goalAmount, start: DEFAULTS.goalStart, end: DEFAULTS.goalEnd };
-function applyCfg(c) { CFG = { ...DEFAULTS, ...c }; Object.assign(GOAL, { amount: +CFG.goalAmount, start: CFG.goalStart, end: CFG.goalEnd }); }
+const GOAL = { perStore: DEFAULTS.perStoreGoal, amount: 0, stores: 0, start: DEFAULTS.goalStart, end: DEFAULTS.goalEnd };
+function applyCfg(c) { CFG = { ...DEFAULTS, ...c }; Object.assign(GOAL, { perStore: +CFG.perStoreGoal || DEFAULTS.perStoreGoal, start: CFG.goalStart, end: CFG.goalEnd }); }
+// Included stores, grouped by DM, from every store that appears in the reports. Total goal = perStore × store count.
+function districtStores() {
+  const all = new Set(); Object.values(days).forEach(d => Object.keys(dayStoreTotals(d)).forEach(s => all.add(s)));
+  const byDm = {}; [...all].filter(shown).forEach(s => (byDm[dmName(s)] ??= []).push(s));
+  GOAL.stores = Object.values(byDm).reduce((n, a) => n + a.length, 0);
+  GOAL.amount = GOAL.perStore * GOAL.stores;
+  return byDm;
+}
 // Preloaded history pulled from xbo Smart View (Menu Item Comparison - Sales Amount, all stores, 3 Maji items).
 // Written to Firebase once on first open; any day already in Firebase is left alone. 12/9 was pulled mid-day,
 // so dropping the full 12/9 export later simply updates it.
@@ -538,7 +548,8 @@ $("settingsBtn").addEventListener("click", () => {
     groups[g].sort((a, b) => +a - +b).map(st => `<label><input type="checkbox" data-store="${st}" data-g="${esc(g)}" ${shown(st) ? "checked" : ""}> ${st}${storeInfo(st).name ? " · " + esc(storeInfo(st).name) : ""}</label>`).join("") + `</div>`).join("");
   openModal(`<h3>Settings</h3><p class="note">Saved for everyone who opens this page.</p>
     <h4>Goal</h4>
-    <div class="set-row"><span class="amt-big" id="sAmtLbl"></span><input type="range" id="sAmt" min="5000" max="100000" step="500" value="${GOAL.amount}"><input type="number" id="sAmtNum" min="0" step="100" value="${GOAL.amount}" style="width:110px"></div>
+    <p class="note" style="margin-top:0">Goal per store. Each DM's district goal = this × the stores in their district.</p>
+    <div class="set-row"><span class="amt-big" id="sAmtLbl"></span><input type="range" id="sAmt" min="100" max="5000" step="50" value="${GOAL.perStore}"><input type="number" id="sAmtNum" min="0" step="50" value="${GOAL.perStore}" style="width:110px"></div>
     <div class="set-row"><label>Campaign start</label><input type="date" id="sStart" value="${GOAL.start}"><label style="min-width:auto">Goal date</label><input type="date" id="sEnd" value="${GOAL.end}"></div>
     <p class="note" id="sGoalNote"></p>
     <h4>DM names</h4>
@@ -556,9 +567,10 @@ $("settingsBtn").addEventListener("click", () => {
   const c = $("modalCard"), amt = $("sAmt"), num = $("sAmtNum");
   const upd = () => {
     const a = +num.value || 0, st = $("sStart").value, en = $("sEnd").value;
-    $("sAmtLbl").textContent = money(a);
-    const dd = st && en ? dayNum(en) - dayNum(st) + 1 : 0;
-    $("sGoalNote").textContent = dd > 0 ? `${money(a)} over ${dd} days (${fmtDayW(st)} → ${fmtDayW(en)}) = about ${money(Math.round(a / dd))} a day.` : "Pick a goal date after the start date.";
+    $("sAmtLbl").textContent = money(a) + " / store";
+    const dd = st && en ? dayNum(en) - dayNum(st) + 1 : 0, ns = GOAL.stores, tot = a * ns;
+    const byDm = districtStores(), ex = Object.entries(byDm).sort((x, y) => y[1].length - x[1].length).slice(0, 3).map(([dm, l]) => `${dm}: ${l.length} stores = ${money(a * l.length)}`).join(" · ");
+    $("sGoalNote").textContent = dd > 0 ? `${ns} stores × ${money(a)} = ${money(tot)} total over ${dd} days (${fmtDayW(st)} → ${fmtDayW(en)}), about ${money(Math.round(tot / dd))} a day. ${ex}` : "Pick a goal date after the start date.";
     const sample = Object.values(findmi.stores).find(x => x.dms.length > 1);
     const saved = { ...CFG }; CFG = { ...CFG, hideCoDMs: $("sHide").checked, hiddenCoDMs: $("sHideNames").value };
     $("sHidePreview").textContent = sample ? (() => { const st = Object.keys(findmi.stores).find(k => findmi.stores[k] === sample); return `${sample.dms.map(x => x.name).join(" / ")} → ${dmName(st)}`; })() : "no stores with two DMs right now";
@@ -573,13 +585,13 @@ $("settingsBtn").addEventListener("click", () => {
   upd();
   $("sSave").addEventListener("click", async () => {
     const st = $("sStart").value, en = $("sEnd").value, a = Math.round(+num.value);
-    if (!(a > 0)) return toast("Enter a goal amount");
+    if (!(a > 0)) return toast("Enter a goal per store");
     if (!st || !en || en <= st) return toast("The goal date has to be after the start date");
     const boxes = [...c.querySelectorAll("input[data-store]")];
     const excludedStores = boxes.filter(i => !i.checked).map(i => i.dataset.store);
     const includedStores = boxes.filter(i => i.checked && !storeInfo(i.dataset.store).dms.length).map(i => i.dataset.store);
     try {
-      await setDoc(cfgRef, { goalAmount: a, goalStart: st, goalEnd: en, hideCoDMs: $("sHide").checked, hiddenCoDMs: $("sHideNames").value.trim(),
+      await setDoc(cfgRef, { perStoreGoal: a, goalStart: st, goalEnd: en, hideCoDMs: $("sHide").checked, hiddenCoDMs: $("sHideNames").value.trim(),
         includeUnassigned: $("sUnassigned").checked, excludedStores, includedStores, otherStoresAdded: true, updatedAt: new Date().toISOString() });
       closeModal(); toast("Settings saved for everyone");
     } catch (x) { toast("Couldn't save settings: " + x.message, 8000); }
@@ -672,24 +684,23 @@ function aggregate(from = $("fromSel").value, to = $("toSel").value) {
     storeInfo(a.store).dms.forEach(x => { if (x.email && !d.emails.includes(x.email)) d.emails.push(x.email); });
   });
   Object.values(dms).forEach(d => d.rate = d.sales ? d.count / d.sales : 0);
-  // Pace vs goal: each store's slice of the $30k = its share of sales since the campaign started.
-  // expected = slice × (days elapsed ÷ campaign days); pace = raised ÷ expected (1.0 = exactly on pace)
+  // District goals: DM goal = $perStore × stores in the district; expected today = goal × (days elapsed ÷ campaign days).
+  // Stores pool together, so pace is judged per DM. Each store shows its contribution to its district.
   if (latest) {
-    const gs = goalStatus(latest), frac = Math.min(1, gs.elapsed / gs.total);
-    const gIds = Object.keys(days).filter(id => id >= GOAL.start && id <= latest);
-    const per = {}; let salesAll = 0;
-    gIds.forEach(id => Object.entries(shownTotals(days[id])).forEach(([st, t]) => {
-      const p = per[st] ??= { sales: 0, raised: 0 }; p.sales += t.sales; p.raised += t.dollars; salesAll += t.sales; }));
-    Object.values(stores).forEach(a => {
-      const p = per[a.store] || { sales: 0, raised: 0 };
-      a.target = salesAll ? GOAL.amount * p.sales / salesAll : 0; a.expected = a.target * frac; a.raisedGoal = p.raised;
-      a.pace = a.expected ? a.raisedGoal / a.expected : null;
-    });
-    Object.values(dms).forEach(d => {
-      const ss = Object.values(stores).filter(a => a.dm === d.dm);
-      d.target = ss.reduce((x, a) => x + a.target, 0); d.expected = ss.reduce((x, a) => x + a.expected, 0); d.raisedGoal = ss.reduce((x, a) => x + a.raisedGoal, 0);
+    const byDm = districtStores(), gs = goalStatus(latest), frac = Math.min(1, gs.elapsed / gs.total);
+    const raisedBy = {}; Object.keys(days).filter(id => id >= GOAL.start && id <= latest)
+      .forEach(id => Object.entries(shownTotals(days[id])).forEach(([st, t]) => raisedBy[st] = (raisedBy[st] || 0) + t.dollars));
+    Object.values(stores).forEach(a => { a.raisedGoal = raisedBy[a.store] || 0; });
+    Object.entries(byDm).forEach(([dm, list]) => {
+      const d = dms[dm] ??= { dm, stores: 0, count: 0, cum: 0, sales: 0, day: 0, dayCount: 0, byItem: {}, emails: [] };
+      d.goalStores = list.length; d.target = GOAL.perStore * list.length; d.expected = d.target * frac;
+      d.raisedGoal = list.reduce((x, st) => x + (raisedBy[st] || 0), 0);
       d.pace = d.expected ? d.raisedGoal / d.expected : null;
+      d.pctGoal = d.target ? d.raisedGoal / d.target : 0;
+      d.needed = gs.left ? Math.max(0, d.target - d.raisedGoal) / gs.left : 0;
     });
+    Object.values(stores).forEach(a => { const d = dms[a.dm]; a.share = d && d.raisedGoal ? a.raisedGoal / d.raisedGoal : 0; a.pace = null; });
+    GOAL.dmsOnPace = Object.values(dms).filter(d => d.pace != null && d.pace >= 1).length; GOAL.dmCount = Object.keys(dms).length;
   }
   const tot = Object.values(stores).reduce((t, a) => (t.count += a.count, t.cum += a.cum, t.sales += a.sales, t.day += a.day, t.dayCount += a.dayCount, t), { count: 0, cum: 0, sales: 0, day: 0, dayCount: 0 });
   // previous day for the trend line
@@ -701,6 +712,7 @@ function aggregate(from = $("fromSel").value, to = $("toSel").value) {
 /* Goal pacing: where we are vs. $30k by Jan 15 */
 const dayNum = id => { const [y, m, d] = id.split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
 function goalStatus(asOf) {
+  districtStores();
   const ids = Object.keys(days).sort().filter(id => id >= GOAL.start && id <= asOf);
   const raised = ids.reduce((s, id) => s + shownDayTotal(days[id]), 0);
   const elapsed = Math.max(1, dayNum(asOf) - dayNum(GOAL.start) + 1);
@@ -709,7 +721,7 @@ function goalStatus(asOf) {
   const last7 = ids.filter(id => dayNum(id) > dayNum(asOf) - 7).reduce((s, id) => s + shownDayTotal(days[id]), 0) / Math.min(7, elapsed);
   const projected = raised + last7 * left;
   const expected = GOAL.amount * Math.min(1, elapsed / total);
-  return { raised, pct: raised / GOAL.amount, elapsed, total, left, avg: raised / elapsed, last7, projected,
+  return { raised, pct: GOAL.amount ? raised / GOAL.amount : 0, elapsed, total, left, avg: raised / elapsed, last7, projected,
     needed: left ? Math.max(0, GOAL.amount - raised) / left : 0, expected, gap: raised - expected, onTrack: projected >= GOAL.amount };
 }
 
@@ -747,11 +759,11 @@ function renderAll() {
   }
   const G = A.goal, gp = $("goalPanel");
   gp.style.display = "";
-  gp.innerHTML = `<div class="goal-top"><div><div class="lbl" style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted)">Goal · ${money(GOAL.amount)} by ${fmtDay(GOAL.end)}</div>
+  gp.innerHTML = `<div class="goal-top"><div><div class="lbl" style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted)">Goal · ${money(GOAL.perStore)} per store × ${GOAL.stores} stores = ${money(GOAL.amount)} by ${fmtDay(GOAL.end)}</div>
       <div class="goal-amt">${money(G.raised)} <small>raised through ${fmtDay(A.latest)} · ${(G.pct * 100).toFixed(1)}%</small></div></div>
       <span class="pill ${G.onTrack ? "ok" : "bad"}">${G.onTrack ? "On track" : `Behind pace by ${money(Math.round(Math.max(0, -G.gap)))}`}</span></div>
     <div class="goal-bar"><div class="fill" style="width:${Math.min(100, G.pct * 100)}%"></div><div class="mark" title="Where we should be today" style="left:${Math.min(100, G.expected / GOAL.amount * 100)}%"></div></div>
-    <div class="goal-stats"><span>Need <b>${money(Math.round(G.needed))}/day</b> for the last ${G.left} days</span><span>Last 7 days: <b>${money(Math.round(G.last7))}/day</b></span><span>At that pace: <b>${money(Math.round(G.projected))}</b> by ${fmtDay(GOAL.end)}</span><span>Should be at <b>${money(Math.round(G.expected))}</b> today</span></div>`;
+    <div class="goal-stats"><span>Need <b>${money(Math.round(G.needed))}/day</b> for the last ${G.left} days</span><span>Last 7 days: <b>${money(Math.round(G.last7))}/day</b></span><span>At that pace: <b>${money(Math.round(G.projected))}</b> by ${fmtDay(GOAL.end)}</span><span>Should be at <b>${money(Math.round(G.expected))}</b> today</span><span>Districts on pace: <b>${GOAL.dmsOnPace || 0} of ${GOAL.dmCount || 0}</b></span></div>`;
   const trend = A.tot.prevDay == null ? "" : (A.tot.day >= A.tot.prevDay ? `▲ ${money(A.tot.day - A.tot.prevDay)} vs prior day` : `▼ ${money(A.tot.prevDay - A.tot.day)} vs prior day`);
   const unassigned = Object.values(A.stores).filter(s => s.dm === UNASSIGNED).length;
   $("kpis").innerHTML = `
@@ -764,14 +776,16 @@ function renderAll() {
   let html = "";
   if (view === "dm") {
     const rows = sorter(Object.values(A.dms).filter(d => !dmF || d.dm === dmF));
-    const max = Math.max(...rows.map(r => r.cum), 1);
-    html = `<table><thead><tr>${th("dm", "DM")}${th("stores", "Stores", 1)}${th("day", "Latest day", 1)}${th("cum", "Cumulative $", 1)}${th("count", "Donations", 1)}${A.itemNames.map(n => `<th class="num">${esc(n.replace(/^DONATION - /i, ""))}</th>`).join("")}${th("pace", "Pace", 1)}</tr></thead><tbody>` +
-      rows.map(d => `<tr><td>${d.dm === UNASSIGNED ? `<span style="color:var(--red)">${esc(d.dm)}</span>` : esc(d.dm)}</td><td class="num">${d.stores}</td><td class="num money">${money(d.day)}</td><td class="num money"><span class="bar" style="width:${Math.round(d.cum / max * 60)}px"></span>${money(d.cum)}</td><td class="num">${int(d.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(d.byItem[n] || 0)}</td>`).join("")}<td class="num" style="font-weight:600;color:${paceColor(d.pace)};background:${paceBg(d.pace)}">${paceTxt(d.pace)}</td></tr>`).join("") +
-      totalRow(A, 1) + `</tbody></table>`;
+    const tRaised = rows.reduce((x, d) => x + (d.raisedGoal || 0), 0), tGoal = rows.reduce((x, d) => x + (d.target || 0), 0), tExp = rows.reduce((x, d) => x + (d.expected || 0), 0);
+    const tPace = tExp ? tRaised / tExp : null, left = A.goal.left;
+    const prog = d => `<span style="display:inline-block;width:90px;height:8px;border-radius:4px;background:var(--surface2);border:1px solid var(--border);vertical-align:middle;margin-right:8px;position:relative;overflow:hidden"><span style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(100, (d.pctGoal || 0) * 100)}%;background:${paceColor(d.pace)}"></span></span>`;
+    html = `<table><thead><tr>${th("dm", "DM")}${th("goalStores", "Stores", 1)}${th("day", "Latest day", 1)}${th("raisedGoal", "Raised", 1)}${th("target", "District goal", 1)}${th("pctGoal", "% of goal", 1)}${th("needed", "Need / day", 1)}${th("pace", "Pace", 1)}</tr></thead><tbody>` +
+      rows.map(d => `<tr><td>${d.dm === UNASSIGNED ? `<span style="color:var(--red)">${esc(d.dm)}</span>` : esc(d.dm)}</td><td class="num">${d.goalStores || d.stores}</td><td class="num money">${money(d.day)}</td><td class="num money">${money(d.raisedGoal || 0)}</td><td class="num muted">${money(d.target || 0)}</td><td class="num">${prog(d)}${((d.pctGoal || 0) * 100).toFixed(1)}%</td><td class="num">${money(Math.round(d.needed || 0))}</td><td class="num" style="font-weight:600;color:${paceColor(d.pace)};background:${paceBg(d.pace)}">${paceTxt(d.pace)}</td></tr>`).join("") +
+      (dmF ? "" : `<tr class="total"><td>Total</td><td class="num">${rows.reduce((x, d) => x + (d.goalStores || 0), 0)}</td><td class="num money">${money(A.tot.day)}</td><td class="num money">${money(tRaised)}</td><td class="num">${money(tGoal)}</td><td class="num">${tGoal ? (tRaised / tGoal * 100).toFixed(1) : "0.0"}%</td><td class="num">${money(Math.round(left ? Math.max(0, tGoal - tRaised) / left : 0))}</td><td class="num" style="color:${paceColor(tPace)}">${paceTxt(tPace)}</td></tr>`) + `</tbody></table>`;
   } else if (view === "store") {
     const rows = sorter(Object.values(A.stores).filter(s => !dmF || s.dm === dmF));
-    html = `<table><thead><tr>${th("store", "Store #")}${th("name", "Store")}${th("dm", "DM")}${th("day", "Latest day", 1)}${th("cum", "Cumulative $", 1)}${th("count", "Donations", 1)}${A.itemNames.map(n => `<th class="num">${esc(n.replace(/^DONATION - /i, ""))}</th>`).join("")}${th("sales", "Report sales", 1)}${th("pace", "Pace", 1)}</tr></thead><tbody>` +
-      rows.map(s => `<tr><td>${esc(s.store)}</td><td>${esc(s.name) || '<span class="muted">—</span>'}</td><td class="${s.dm === UNASSIGNED ? "" : "muted"}" ${s.dm === UNASSIGNED ? 'style="color:var(--red)"' : ""}>${esc(s.dm)}</td><td class="num money">${money(s.day)}</td><td class="num money">${money(s.cum)}</td><td class="num">${int(s.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(s.byItem[n] || 0)}</td>`).join("")}<td class="num muted">${int(s.sales)}</td><td class="num" style="font-weight:600;color:${paceColor(s.pace)};background:${paceBg(s.pace)}">${paceTxt(s.pace)}</td></tr>`).join("") +
+    html = `<table><thead><tr>${th("store", "Store #")}${th("name", "Store")}${th("dm", "DM")}${th("day", "Latest day", 1)}${th("cum", "Cumulative $", 1)}${th("count", "Donations", 1)}${A.itemNames.map(n => `<th class="num">${esc(n.replace(/^DONATION - /i, ""))}</th>`).join("")}${th("sales", "Report sales", 1)}${th("share", "Share of district", 1)}</tr></thead><tbody>` +
+      rows.map(s => `<tr><td>${esc(s.store)}</td><td>${esc(s.name) || '<span class="muted">—</span>'}</td><td class="${s.dm === UNASSIGNED ? "" : "muted"}" ${s.dm === UNASSIGNED ? 'style="color:var(--red)"' : ""}>${esc(s.dm)}</td><td class="num money">${money(s.day)}</td><td class="num money">${money(s.cum)}</td><td class="num">${int(s.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(s.byItem[n] || 0)}</td>`).join("")}<td class="num muted">${int(s.sales)}</td><td class="num">${s.raisedGoal ? (s.share * 100).toFixed(0) + "%" : '<span class="muted">—</span>'}</td></tr>`).join("") +
       totalRow(A, 3) + `</tbody></table>`;
   } else {
     const ids = Object.keys(days).sort().reverse();
@@ -792,7 +806,7 @@ function renderAll() {
 }
 function totalRow(A, pad) {
   const dmF = $("dmFilter").value; if (dmF) return "";
-  return `<tr class="total"><td colspan="${pad === 1 ? 1 : 3}">Total</td>${pad === 1 ? `<td class="num">${Object.keys(A.stores).length}</td>` : ""}<td class="num money">${money(A.tot.day)}</td><td class="num money">${money(A.tot.cum)}</td><td class="num">${int(A.tot.count)}</td>${A.itemNames.map(n => `<td class="num">${int(Object.values(A.stores).reduce((s, x) => s + (x.byItem[n] || 0), 0))}</td>`).join("")}${pad === 1 ? "" : `<td class="num">${int(A.tot.sales)}</td>`}<td class="num">${pct(A.tot.count, A.tot.sales)}</td></tr>`;
+  return `<tr class="total"><td colspan="${pad === 1 ? 1 : 3}">Total</td>${pad === 1 ? `<td class="num">${Object.keys(A.stores).length}</td>` : ""}<td class="num money">${money(A.tot.day)}</td><td class="num money">${money(A.tot.cum)}</td><td class="num">${int(A.tot.count)}</td>${A.itemNames.map(n => `<td class="num">${int(Object.values(A.stores).reduce((s, x) => s + (x.byItem[n] || 0), 0))}</td>`).join("")}${pad === 1 ? "" : `<td class="num">${int(A.tot.sales)}</td>`}<td class="num"></td></tr>`;
 }
 
 /* ───────────── Email ───────────── */
@@ -810,7 +824,7 @@ function emailHtml(A) {
   let h = `<div style="${F}font-size:11pt;color:#000">`;
   h += `<p style="${F}margin:0 0 10px">Team,</p>`;
   const G = A.goal, pctW = Math.max(1, Math.min(100, Math.round(G.pct * 100)));
-  h += `<p style="${F}margin:0 0 12px">Maji Foundation update for <b>${fmtDayW(A.latest)}</b>: <b>${money(A.tot.day)}</b> yesterday, <b>${money(G.raised)}</b> raised toward our <b>${money(GOAL.amount)}</b> goal by ${fmtDay(GOAL.end)}.</p>`;
+  h += `<p style="${F}margin:0 0 12px">Maji Foundation update for <b>${fmtDayW(A.latest)}</b>: <b>${money(A.tot.day)}</b> yesterday, <b>${money(G.raised)}</b> raised toward our <b>${money(GOAL.amount)}</b> goal by ${fmtDay(GOAL.end)} (${money(GOAL.perStore)} per store; each district's stores work together toward their DM's goal).</p>`;
   h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:520px;margin:0 0 6px;border:1px solid ${C.line}"><tr>
       <td style="width:${pctW}%;background:${C.head};height:16px;font-size:1px;line-height:1px">&nbsp;</td>
       <td style="background:#F4EBDD;height:16px;font-size:1px;line-height:1px">&nbsp;</td></tr></table>`;
@@ -820,43 +834,48 @@ function emailHtml(A) {
        ["Needed per day", money(Math.round(G.needed))],
        ["Last 7 days", `${money(Math.round(G.last7))} per day`],
        ["At that pace", `${money(Math.round(G.projected))} by ${fmtDay(GOAL.end)}`],
+       ["Districts on pace", `${GOAL.dmsOnPace || 0} of ${GOAL.dmCount || 0}`],
        ["Status", G.onTrack ? `<b style="color:#123B43">On track</b>` : `<b style="color:#B5473F">Behind pace by ${money(Math.round(-G.gap))}</b>`]]
       .map(([k, v]) => `<tr><td style="${F}padding:2px 16px 2px 0;font-size:11pt;color:#555">${k}</td><td style="${F}padding:2px 0;font-size:11pt">${v}</td></tr>`).join("") + `</table>`;
 
-  // Compact bar charts (Outlook-safe: tables only). Bar = raised to date; color = pace vs goal; tick = where it should be today.
-  const W = 220;   // bar width in px
-  const bar = (raised, expected, p, max) => {
-    const fw = Math.max(2, Math.round(Math.min(1, raised / max) * W)), tick = Math.min(W - 1, Math.round(Math.min(1, expected / max) * W));
-    return `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:${W}px"><tr>`
-      + (tick > fw ? `<td style="width:${fw}px;background:${paceColor(p)};height:11px;font-size:1px;line-height:1px">&nbsp;</td><td style="width:${tick - fw}px;background:#EFEAE0;height:11px;font-size:1px">&nbsp;</td><td style="width:2px;background:#102A31;font-size:1px">&nbsp;</td><td style="background:#EFEAE0;font-size:1px">&nbsp;</td>`
-                   : `<td style="width:${fw}px;background:${paceColor(p)};height:11px;font-size:1px;line-height:1px">&nbsp;</td><td style="background:#EFEAE0;font-size:1px">&nbsp;</td>`)
-      + `</tr></table>`;
+  // Compact charts (Outlook-safe: tables only).
+  const W = 200;
+  // District bar: scaled to that DM's own goal. Fill = raised (pace color); tick = where they should be today.
+  const goalBar = (pctGoal, frac, p) => {
+    const fw = Math.max(2, Math.round(Math.min(1, pctGoal) * W)), tick = Math.min(W - 2, Math.round(frac * W));
+    const cells = tick > fw
+      ? `<td style="width:${fw}px;background:${paceColor(p)}"></td><td style="width:${tick - fw}px;background:#EFEAE0"></td><td style="width:2px;background:#102A31"></td><td style="background:#EFEAE0"></td>`
+      : `<td style="width:${tick}px;background:${paceColor(p)}"></td><td style="width:2px;background:#102A31"></td><td style="width:${fw - tick}px;background:${paceColor(p)}"></td><td style="background:#EFEAE0"></td>`;
+    return `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:${W}px;height:12px"><tr style="height:12px;font-size:1px;line-height:1px">${cells.replace(/<td style="/g, '<td style="height:12px;font-size:1px;line-height:1px;')}</tr></table>`;
   };
+  // Store bar: neutral, scaled to the biggest contributor; shows who is carrying the district.
+  const shareBar = (v, max) => `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:${W - 60}px"><tr><td style="width:${Math.max(1, Math.round(v / max * (W - 60)))}px;background:#2F5E66;height:9px;font-size:1px;line-height:1px">&nbsp;</td><td style="background:#F3EEE4;height:9px;font-size:1px">&nbsp;</td></tr></table>`;
   const td = (v, o = {}) => `<td style="${F}padding:3px 8px;font-size:9.5pt;border-bottom:1px solid #EEE7DA;${o.r ? "text-align:right;" : ""}${o.b ? "font-weight:bold;" : ""}${o.c ? "color:" + o.c + ";" : ""}${o.bg ? "background:" + o.bg + ";" : ""}white-space:nowrap"${o.span ? ` colspan="${o.span}"` : ""}>${v}</td>`;
   const th = (t, r) => `<td style="${F}padding:4px 8px;font-size:9pt;font-weight:bold;color:#fff;background:${C.head};${r ? "text-align:right;" : ""}white-space:nowrap">${t}</td>`;
   const paceCell = p => td(paceTxt(p), { r: 1, b: 1, c: paceColor(p), bg: paceBg(p) });
-  const legend = `<p style="${F}font-size:8.5pt;color:#777;margin:4px 0 0"><span style="color:#2E8B57">■</span> on/ahead of pace &nbsp; <span style="color:#C9A15A">■</span> 50–99% of pace &nbsp; <span style="color:#C0392B">■</span> under 50% of pace &nbsp; ▏= where it should be today. Each store's goal = its share of sales × ${money(GOAL.amount)}.</p>`;
+  const frac = Math.min(1, G.elapsed / G.total);
+  const dms = dmRows.filter(d => d.target).sort((a, b) => (b.pace ?? -1) - (a.pace ?? -1));
 
-  // 1) By district (DM)
-  const dmMax = Math.max(...dmRows.map(d => Math.max(d.raisedGoal || 0, d.expected || 0)), 1);
+  // 1) By district
   h += `<p style="${F}margin:0 0 6px;font-weight:bold;font-size:12pt;color:${C.head}">By District</p>`;
-  h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 4px"><tr>${th("DM")}${th("Raised vs. pace")}${th(day, 1)}${th("Total", 1)}${th("Goal to date", 1)}${th("Pace", 1)}</tr>`;
-  dmRows.forEach(d => { h += `<tr>${td(esc(d.dm), { b: 1 })}${td(bar(d.raisedGoal, d.expected, d.pace, dmMax))}${td(money(d.day), { r: 1 })}${td(money(d.cum), { r: 1, b: 1 })}${td(money(Math.round(d.expected || 0)), { r: 1, c: "#666" })}${paceCell(d.pace)}</tr>`; });
-  const allExp = dmRows.reduce((x, d) => x + (d.expected || 0), 0), allRaised = dmRows.reduce((x, d) => x + (d.raisedGoal || 0), 0), allPace = allExp ? allRaised / allExp : null;
-  h += `<tr>${td("All stores", { b: 1, bg: "#F4EBDD" })}${td("", { bg: "#F4EBDD" })}${td(money(A.tot.day), { r: 1, b: 1, bg: "#F4EBDD" })}${td(money(A.tot.cum), { r: 1, b: 1, bg: "#F4EBDD" })}${td(money(Math.round(allExp)), { r: 1, b: 1, bg: "#F4EBDD" })}${paceCell(allPace)}</tr></table>`;
+  h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 4px"><tr>${th("DM")}${th("Stores", 1)}${th("Progress to district goal")}${th("% of goal", 1)}${th(day, 1)}${th("Raised", 1)}${th("Goal", 1)}${th("Need/day", 1)}${th("Pace", 1)}</tr>`;
+  dms.forEach(d => { h += `<tr>${td(esc(d.dm), { b: 1 })}${td(d.goalStores, { r: 1 })}${td(goalBar(d.pctGoal, frac, d.pace))}${td((d.pctGoal * 100).toFixed(1) + "%", { r: 1 })}${td(money(d.day), { r: 1 })}${td(money(d.raisedGoal), { r: 1, b: 1 })}${td(money(d.target), { r: 1, c: "#666" })}${td(money(Math.round(d.needed)), { r: 1 })}${paceCell(d.pace)}</tr>`; });
+  const tR = dms.reduce((x, d) => x + d.raisedGoal, 0), tE = dms.reduce((x, d) => x + d.expected, 0), tP = tE ? tR / tE : null;
+  h += `<tr>${td("All districts", { b: 1, bg: "#F4EBDD" })}${td(GOAL.stores, { r: 1, b: 1, bg: "#F4EBDD" })}${td(goalBar(G.pct, frac, tP), { bg: "#F4EBDD" })}${td((G.pct * 100).toFixed(1) + "%", { r: 1, b: 1, bg: "#F4EBDD" })}${td(money(A.tot.day), { r: 1, b: 1, bg: "#F4EBDD" })}${td(money(G.raised), { r: 1, b: 1, bg: "#F4EBDD" })}${td(money(GOAL.amount), { r: 1, b: 1, bg: "#F4EBDD" })}${td(money(Math.round(G.needed)), { r: 1, b: 1, bg: "#F4EBDD" })}${paceCell(tP)}</tr></table>`;
 
-  // 2) By store, grouped under each DM
-  const stMax = Math.max(...Object.values(A.stores).map(s => Math.max(s.raisedGoal || 0, s.expected || 0)), 1);
-  h += `<p style="${F}margin:16px 0 6px;font-weight:bold;font-size:12pt;color:${C.head}">By Store</p>`;
-  h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 4px"><tr>${th("Store")}${th("Raised vs. pace")}${th(day, 1)}${th("Total", 1)}${th("Goal to date", 1)}${th("Pace", 1)}</tr>`;
-  dmRows.forEach(d => {
-    h += `<tr>${td(`${esc(d.dm)} &nbsp;<span style="font-weight:normal;color:#666">${money(d.cum)} · ${paceTxt(d.pace)} of pace</span>`, { b: 1, bg: "#F4EBDD", span: 6 })}</tr>`;
-    Object.values(A.stores).filter(s => s.dm === d.dm).sort((a, b) => (b.pace ?? -1) - (a.pace ?? -1) || b.cum - a.cum).forEach(s => {
+  // 2) Stores under each district: who is contributing
+  const stMax = Math.max(...Object.values(A.stores).map(s => s.raisedGoal || 0), 1);
+  h += `<p style="${F}margin:16px 0 6px;font-weight:bold;font-size:12pt;color:${C.head}">Stores by District</p>`;
+  h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 4px"><tr>${th("Store")}${th("Contribution")}${th(day, 1)}${th("Raised", 1)}${th("Share", 1)}</tr>`;
+  dms.forEach(d => {
+    h += `<tr>${td(`${esc(d.dm)} &nbsp;<span style="font-weight:normal;color:#666">${money(d.raisedGoal)} of ${money(d.target)} · </span><span style="color:${paceColor(d.pace)}">${paceTxt(d.pace)} of pace</span>`, { b: 1, bg: "#F4EBDD", span: 5 })}</tr>`;
+    Object.values(A.stores).filter(s => s.dm === d.dm).sort((a, b) => b.raisedGoal - a.raisedGoal).forEach(s => {
       const label = `${esc(s.store)}${s.name ? ` <span style="color:#666">${esc(s.name.replace(/^(Burger King|BK)\s*#?\d*\s*[-–]?\s*/i, ""))}</span>` : ""}`;
-      h += `<tr>${td(label)}${td(bar(s.raisedGoal, s.expected, s.pace, stMax))}${td(money(s.day), { r: 1 })}${td(money(s.cum), { r: 1, b: 1 })}${td(money(Math.round(s.expected || 0)), { r: 1, c: "#666" })}${paceCell(s.pace)}</tr>`;
+      h += `<tr>${td(label)}${td(shareBar(s.raisedGoal, stMax))}${td(money(s.day), { r: 1, c: s.day ? "" : "#999" })}${td(money(s.raisedGoal), { r: 1, b: 1, c: s.raisedGoal ? "" : "#C0392B" })}${td(s.raisedGoal ? Math.round(s.share * 100) + "%" : "—", { r: 1, c: "#666" })}</tr>`;
     });
   });
-  h += `</table>` + legend;
+  h += `</table>`;
+  h += `<p style="${F}font-size:8.5pt;color:#777;margin:4px 0 0">District goal = ${money(GOAL.perStore)} × stores in the district. Pace: <span style="color:#2E8B57">■</span> on/ahead &nbsp; <span style="color:#C9A15A">■</span> 50–99% &nbsp; <span style="color:#C0392B">■</span> under 50% &nbsp; ▏= where the district should be today. Share = store's part of its district's total; red $0 = no Maji donations yet.</p>`;
   h += `</div>`;
   return h;
 }
