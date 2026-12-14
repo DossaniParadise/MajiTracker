@@ -246,7 +246,8 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
 /* ───────────── State ───────────── */
-let days = {};            // id -> parsed day doc
+let recs = {};            // raw uploads from Firebase: key = "YYYY-MM-DD" (one day) or "YYYY-MM-DD_YYYY-MM-DD" (a range)
+let days = {};            // resolved, non-overlapping segments keyed by their last date (see resolve())
 let findmi = { stores: {}, ok: false };   // storeNumber -> {name, dms:[{name,email}], director}
 let view = "dm";
 let sort = { key: "cum", dir: -1 };
@@ -339,6 +340,7 @@ function parseJsonDays(obj, fileName) {
 
 /* per-store totals for one day */
 function dayStoreTotals(d) {
+  if (d.__totals) return d.__totals;
   const out = {};
   const touch = s => out[s] ??= { count: 0, dollars: 0, sales: 0, byItem: {} };
   (d.stores || Object.keys(d.sales || {})).forEach(touch);
@@ -348,6 +350,51 @@ function dayStoreTotals(d) {
   }));
   return out;
 }
+
+
+/* ───────────── Multi-day reports: resolving uploads into non-overlapping pieces ─────────────
+   Every upload is kept as-is (one day, or a date range like 12/9–12/13). To count each day once:
+     1. single full days win;
+     2. then ranges, shortest first: a range's numbers MINUS everything already counted inside it
+        are credited to the days in it that nothing else covers (e.g. 12/9–12/13 with 12/9 loaded → credits 12/10–12/13);
+     3. a partly-loaded day (12/9 preload) only counts if no range covers that date.
+   A range that partly overlaps another range (neither inside the other) can't be split, so it's left out and flagged. */
+const keyOf = p => (p.end && p.end !== p.start) ? `${p.start}_${p.end}` : p.start;
+const datesIn = (a, b) => { const out = []; for (let n = dayNum(a); n <= dayNum(b); n++) out.push(new Date(n * 864e5).toISOString().slice(0, 10)); return out; };
+const blankT = () => ({ count: 0, dollars: 0, sales: 0, byItem: {} });
+function subTotals(a, b, sign = -1) {           // a := a + sign*b  (per store, per field)
+  Object.entries(b).forEach(([st, t]) => { const x = a[st] ??= blankT(); x.count += sign * t.count; x.dollars += sign * t.dollars; x.sales += sign * t.sales;
+    Object.entries(t.byItem || {}).forEach(([k, v]) => x.byItem[k] = (x.byItem[k] || 0) + sign * v); });
+  return a;
+}
+const cloneT = t => JSON.parse(JSON.stringify(t));
+function resolve(R) {
+  const list = Object.entries(R).map(([key, r]) => { const s = r.start || key.slice(0, 10), e = r.end || s; return { key, r, s, e, dates: datesIn(s, e), totals: dayStoreTotals(r) }; });
+  const rank = x => x.dates.length === 1 && !x.r.partial ? 0 : x.dates.length > 1 ? 1 : 2;
+  list.sort((a, b) => rank(a) - rank(b) || a.dates.length - b.dates.length || a.s.localeCompare(b.s));
+  const segs = [], coveredBy = {}, info = {};
+  for (const x of list) {
+    const inside = [...new Set(x.dates.map(d => coveredBy[d]).filter(Boolean))];
+    if (x.dates.length === 1 && coveredBy[x.s]) { info[x.key] = { status: x.r.partial ? "superseded" : "covered", note: x.r.partial ? "Replaced by a fuller report" : "Already counted in another report" }; continue; }
+    if (inside.some(g => g.dates.some(d => d < x.s || d > x.e))) { info[x.key] = { status: "overlap", note: "Partly overlaps another range, so it can't be split. Upload single days, or a range that fully contains it." }; continue; }
+    const free = x.dates.filter(d => !coveredBy[d]);
+    if (!free.length) { info[x.key] = { status: x.r.partial ? "superseded" : "covered", note: x.r.partial ? "Replaced by a fuller report" : "Every day in it is already counted" }; continue; }
+    const rem = cloneT(x.totals); inside.forEach(g => subTotals(rem, g.__totals));
+    Object.values(rem).forEach(t => { if (t.dollars < 0.005) { t.dollars = Math.max(0, t.dollars); t.count = Math.max(0, t.count); } if (t.sales < 0) t.sales = 0; });
+    const seg = { id: free[free.length - 1], start: free[0], end: free[free.length - 1], dates: free, len: free.length, block: free.length > 1,
+      partial: !!x.r.partial, srcKey: x.key, fileName: x.r.fileName, uploadedAt: x.r.uploadedAt, stores: Object.keys(rem),
+      items: [...new Set(Object.values(rem).flatMap(t => Object.keys(t.byItem)))].map(name => ({ name })), __totals: rem };
+    segs.push(seg); free.forEach(d => coveredBy[d] = seg);
+    const credited = Object.values(rem).reduce((a, t) => a + t.dollars, 0);
+    info[x.key] = { status: "used", note: x.dates.length === 1 ? "Counted" : free.length === x.dates.length ? `Counted for ${segLabel(seg)}` : `Counted for ${segLabel(seg)} (other days already loaded)`, credited, dates: free };
+  }
+  const out = {}; segs.forEach(g => out[g.id] = g);
+  return { days: out, info, coveredBy };
+}
+const segLabel = g => !g.block ? fmtDayW(g.end) : g.len === dayNum(g.end) - dayNum(g.start) + 1 ? `${shortDay(g.start)}–${shortDay(g.end)}` : g.dates.map(shortDay).join(", ");
+let recInfo = {}, covered = {};
+function rebuild() { const r = resolve(recs); days = r.days; recInfo = r.info; covered = r.coveredBy; }
+const sumAll = D => Object.values(D).filter(g => g.end >= GOAL.start).reduce((a, g) => a + shownDayTotal(g), 0);   // matches the goal total
 
 /* ───────────── Duplicate protection ─────────────
    Every business day is stored ONCE, under its date (majiDays/YYYY-MM-DD), so nothing is ever summed twice.
@@ -365,14 +412,22 @@ function fingerprint(d) {
 }
 const dayTotal = d => Object.values(dayStoreTotals(d)).reduce((s, t) => s + t.dollars, 0);
 function classify(p) {
-  if (p.end && p.end !== p.start) return { status: "multi", note: `This file covers ${fmtDay(p.start)} – ${fmtDay(p.end)}. Export one business day at a time so days never overlap.` };
-  const fp = fingerprint(p), cur = days[p.id];
+  const k = keyOf(p), fp = fingerprint(p), cur = recs[k];
+  const range = p.end && p.end !== p.start, label = range ? `${fmtDay(p.start)}–${fmtDay(p.end)}` : fmtDay(p.start);
   if (cur && fingerprint(cur) === fp) return { status: "same", note: "Already saved, nothing changes" };
   const hasData = dayTotal(p) > 0 || Object.values(p.sales || {}).some(v => v > 0);
-  const twin = hasData && Object.keys(days).find(id => id !== p.id && fingerprint(days[id]) === fp);
-  if (twin) return { status: "twin", note: `Identical to ${fmtDay(twin)}, which is already saved. Was the wrong date exported?` };
-  if (cur) { const delta = dayTotal(p) - dayTotal(cur); return { status: "update", note: `Updates ${fmtDay(p.id)} (${delta >= 0 ? "+" : "−"}${money(Math.abs(delta))})` }; }
-  return { status: "new", note: "New day" };
+  const twin = hasData && Object.keys(recs).find(id => id !== k && fingerprint(recs[id]) === fp);
+  if (twin) return { status: "twin", note: `Identical to the ${twin.replace("_", "–")} report already saved. Was the wrong date exported?` };
+  // simulate adding it, to show what it really adds after removing overlap
+  const trial = resolve({ ...recs, [k]: { ...p, start: p.start, end: p.end || p.start } }), inf = trial.info[k] || {};
+  const delta = sumAll(trial.days) - sumAll(days);
+  const sign = (delta >= 0 ? "+" : "−") + money(Math.abs(delta));
+  if (inf.status === "overlap") return { status: "overlap", note: inf.note };
+  if (inf.status === "covered") return { status: "covered", note: "Every day in it is already loaded, so nothing new to add" };
+  if (cur) return { status: "update", note: `Updates this report (${sign} toward the goal)` };
+  if (range) { const n = inf.dates ? inf.dates.length : 0, all = n === datesIn(p.start, p.end).length;
+    return { status: "new", note: `${datesIn(p.start, p.end).length} days${all ? "" : `, ${datesIn(p.start, p.end).length - n} already loaded, adds the other ${n}`} · ${sign} toward the goal` }; }
+  return { status: "new", note: `New day · ${sign} toward the goal` };
 }
 
 /* ───────────── Drop flow ───────────── */
@@ -395,54 +450,69 @@ async function handleFiles(files) {
     } catch (x) { return showPasteError(`${f.name}: ${x.message}`); }
     parsed.forEach(p => {
       if (!p.id) return showPasteError(`${f.name}: no business date found in the file.`);
-      if (byDate[p.id]) dupInDrop++;
-      byDate[p.id] = p;                                   // same date twice in one drop → keep one
+      const k = keyOf(p);
+      if (byDate[k]) dupInDrop++;
+      byDate[k] = p;                                      // same date (or same range) twice in one drop → keep one
     });
   }
-  pending = Object.values(byDate).sort((a, b) => a.id.localeCompare(b.id));
+  pending = Object.values(byDate).sort((a, b) => (a.end || a.id).localeCompare(b.end || b.id));
   pending.dupInDrop = dupInDrop;
   renderPaste();
+  await saveDropped(files.length);
+}
+// Save right away (no need to compose first) and say clearly what happened.
+async function saveDropped(nFiles) {
+  const before = sumAll(days);
+  const toSave = pending.filter(p => p.cls && ["new", "update"].includes(p.cls.status));
+  await saveDays(toSave);
+  const counts = {}; pending.forEach(p => counts[p.cls.status] = (counts[p.cls.status] || 0) + 1);
+  const parts = [];
+  if (counts.saved) parts.push(`${counts.saved} saved`);
+  if (counts.same || counts.covered) parts.push(`${(counts.same || 0) + (counts.covered || 0)} already loaded`);
+  if (counts.twin || counts.overlap) parts.push(`${(counts.twin || 0) + (counts.overlap || 0)} blocked`);
+  const added = sumAll(days) - before;
+  toast(`✓ Read ${nFiles} file${nFiles > 1 ? "s" : ""}: ${parts.join(", ") || "nothing new"}${counts.saved ? ` · raised toward goal now ${money(sumAll(days))} (${added >= 0 ? "+" : "−"}${money(Math.abs(added))})` : ""}`, 7000);
+  $("pasteBox").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function showPasteError(msg) {
   pending = []; pasted = null; box.classList.remove("done");
   $("pasteStatus").className = "sp s-error"; $("pasteStatus").textContent = "COULDN'T READ";
   $("pasteInfo").innerHTML = `<span style="color:var(--red)">${esc(msg)}</span>`;
 }
-const PILL = { new: ["s-new", "NEW DAY"], update: ["s-replace", "UPDATE"], same: ["s-saved", "ALREADY SAVED"], twin: ["s-error", "DUPLICATE"], multi: ["s-error", "MULTI-DAY"], saved: ["s-saved", "SAVED"] };
+const PILL = { new: ["s-new", "NEW"], update: ["s-replace", "UPDATE"], same: ["s-saved", "ALREADY SAVED"], covered: ["s-saved", "ALREADY LOADED"], twin: ["s-error", "DUPLICATE"], overlap: ["s-error", "OVERLAPS"], saved: ["s-saved", "✓ SAVED"] };
 function renderPaste() {
   const st = $("pasteStatus");
   if (!pending.length) { st.className = "sp"; st.textContent = ""; $("pasteInfo").innerHTML = ""; box.classList.remove("done"); pasted = null; return; }
-  pending.forEach(p => { p.cls = p.saved ? { status: "saved", note: "Saved" } : classify(p); });
-  const usable = pending.filter(p => !["twin", "multi"].includes(p.cls.status));
+  pending.forEach(p => { if (p.saved) { p.cls = { status: "saved", note: p.savedNote || p.cls?.note || "Saved" }; } else p.cls = classify(p); });
+  const usable = pending.filter(p => !["twin", "overlap"].includes(p.cls.status));
   pasted = usable[usable.length - 1] || null;
   box.classList.toggle("done", !!usable.length);
   const toWrite = pending.filter(p => ["new", "update"].includes(p.cls.status)).length;
   const bad = pending.length - usable.length;
   const justSaved = pending.some(p => p.saved);
   st.className = "sp " + (bad ? "s-error" : toWrite ? "s-new" : "s-saved");
-  st.textContent = bad ? `${bad} BLOCKED` : toWrite ? `${toWrite} TO SAVE` : justSaved ? "SAVED" : "NOTHING NEW";
-  const rows = pending.map(p => `<div style="display:flex;gap:10px;align-items:center;width:100%"><span class="sp ${PILL[p.cls.status][0]}">${PILL[p.cls.status][1]}</span><b style="min-width:116px">${fmtDayW(p.id)}</b><span class="muted">${esc(p.cls.note)}</span><span style="margin-left:auto;color:var(--teal-700);font-weight:600">${money(dayTotal(p))}</span></div>`).join("");
+  st.textContent = bad ? `${bad} BLOCKED` : toWrite ? `${toWrite} SAVING…` : justSaved ? "✓ SAVED" : "NOTHING NEW";
+  const rows = pending.map(p => `<div style="display:flex;gap:10px;align-items:center;width:100%"><span class="sp ${PILL[p.cls.status][0]}">${PILL[p.cls.status][1]}</span><b style="min-width:116px">${p.end && p.end !== p.start ? `${shortDay(p.start)}–${shortDay(p.end)}` : fmtDayW(p.id)}</b><span class="muted" style="font-size:12px">${esc(p.fileName || "")}</span><span class="muted">${esc(p.cls.note)}</span><span style="margin-left:auto;color:var(--teal-700);font-weight:600">${money(dayTotal(p))}</span></div>`).join("");
   $("pasteInfo").innerHTML = `<div style="display:flex;flex-direction:column;gap:6px;width:100%">${rows}${pending.dupInDrop ? `<span class="muted">The same date appeared ${pending.dupInDrop + 1}× in this drop; it's kept once.</span>` : ""}</div>`;
 }
 
 /* ───────────── Compose ───────────── */
 function buildForCompose() {
-  const toSave = pending.filter(p => p.cls && ["new", "update"].includes(p.cls.status));
-  toSave.forEach(p => { days[p.id] = { ...p }; });       // include right away; Firebase confirms below
+  const toSave = pending.filter(p => p.cls && ["new", "update"].includes(p.cls.status));   // normally already saved on drop
   const ids = Object.keys(days).sort();
   if (!ids.length) return null;
-  const dayId = pasted ? pasted.id : ids[ids.length - 1];
+  const dayId = ids[ids.length - 1];                     // always the newest data, whatever file was dropped last
   const A = aggregate(ids[0], dayId);
-  const subject = `Maji Donations – ${fmtDay(dayId)} – ${money(A.goal.raised)} of ${money(GOAL.amount)}`;
+  const subject = `Maji Donations – ${segLabel(days[dayId]).replace(/^\w{3} /, "")} – ${money(A.goal.raised)} of ${money(GOAL.amount)}`;
   return { toSave, A, subject, dayId };
 }
 async function saveDays(list) {
   for (const p of list) {
     try {
-      const { id, start, end, fileName, sales, items, stores, unit } = p;
-      await setDoc(doc(db, DAYS_COLLECTION, id), { id, start, end: end || start, fileName, unit: unit || "qty", sales, items, stores, uploadedAt: new Date().toISOString() });
-      p.saved = true;
-    } catch (x) { toast("Couldn't save to Firebase: " + x.message, 8000); }
+      const { start, end, fileName, sales, items, stores, unit } = p, key = keyOf(p);
+      p.savedNote = p.cls.note; p.saved = true;
+      await setDoc(doc(db, DAYS_COLLECTION, key), { id: key, start, end: end || start, fileName, unit: unit || "qty", sales, items, stores, uploadedAt: new Date().toISOString() });
+    } catch (x) { p.saved = false; toast("Couldn't save to Firebase: " + x.message, 8000); }
   }
   renderPaste();
 }
@@ -451,13 +521,13 @@ const isoLocal = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(
 function missingDays() {
   const y = new Date(); y.setDate(y.getDate() - 1);
   const last = [isoLocal(y), GOAL.end].sort()[0];
-  const incoming = new Set(pending.filter(p => p.cls && ["new", "update", "same", "saved"].includes(p.cls.status)).map(p => p.id));
+  const incoming = new Set(pending.filter(p => p.cls && ["new", "update", "same", "saved", "covered"].includes(p.cls.status)).flatMap(p => datesIn(p.start, p.end || p.start)));
   const out = [];
   for (let n = dayNum(GOAL.start); n <= dayNum(last); n++) {
     const id = new Date(n * 864e5).toISOString().slice(0, 10);
     if (incoming.has(id)) continue;
-    if (!days[id]) out.push({ id, why: "missing" });
-    else if (days[id].partial) out.push({ id, why: "partial" });
+    if (!covered[id]) out.push({ id, why: "missing" });
+    else if (covered[id].partial) out.push({ id, why: "partial" });
   }
   return out;
 }
@@ -501,7 +571,7 @@ async function seedOnce() {
   if (cur.exists() && cur.data().version === SEED_VERSION) return;
   let n = 0;
   for (const p of parseJsonDays(SEED, "xbo preload")) {
-    if (days[p.id] && days[p.id].fileName !== "xbo preload") continue;   // never overwrite real uploads
+    if (recs[p.id] && recs[p.id].fileName !== "xbo preload") continue;   // never overwrite real uploads
     const { id, start, end, fileName, sales, items, stores, unit, partial } = p;
     await setDoc(doc(db, DAYS_COLLECTION, id), { id, start, end, fileName, unit, sales, items, stores, partial, uploadedAt: new Date().toISOString() });
     n++;
@@ -515,9 +585,10 @@ async function seedOnce() {
   if (n) toast(`Loaded ${n} days of history from xbo`);
 }
 onSnapshot(collection(db, DAYS_COLLECTION), snap => {
-  days = {}; snap.forEach(d => { days[d.id] = d.data(); });
+  recs = {}; snap.forEach(d => { recs[d.id] = d.data(); });
+  rebuild();
   if (!seedChecked) { seedChecked = true; seedOnce().catch(e => console.warn("seed", e)); }
-  setTag("dbTag", `Firebase: live · ${Object.keys(days).length} day${Object.keys(days).length === 1 ? "" : "s"}`, "ok");
+  { const last = Object.keys(days).sort().pop(); setTag("dbTag", `Firebase: live · ${Object.keys(recs).length} upload${Object.keys(recs).length === 1 ? "" : "s"}${last ? ` · through ${fmtDay(last)}` : ""}`, "ok"); }
   buildRangeSelects(); renderPaste(); renderAll();
 }, err => { setTag("dbTag", "Firebase: " + (err.code || "error"), "err"); console.error(err); toast("Firebase error: " + err.message, 8000); });
 
@@ -650,7 +721,7 @@ function buildRangeSelects() {
   const ids = Object.keys(days).sort();
   const f = $("fromSel"), t = $("toSel");
   const keepF = f.value, keepT = t.value;
-  const opts = ids.map(id => `<option value="${id}">${fmtDayW(id)}</option>`).join("");
+  const opts = ids.map(id => `<option value="${id}">${days[id].block ? segLabel(days[id]) : fmtDayW(id)}</option>`).join("");
   f.innerHTML = opts; t.innerHTML = opts;
   f.value = ids.includes(keepF) ? keepF : ids[0] || "";
   // follow the newest day automatically unless the user picked an older end date
@@ -718,7 +789,8 @@ function goalStatus(asOf) {
   const elapsed = Math.max(1, dayNum(asOf) - dayNum(GOAL.start) + 1);
   const total = dayNum(GOAL.end) - dayNum(GOAL.start) + 1;
   const left = Math.max(0, dayNum(GOAL.end) - dayNum(asOf));
-  const last7 = ids.filter(id => dayNum(id) > dayNum(asOf) - 7).reduce((s, id) => s + shownDayTotal(days[id]), 0) / Math.min(7, elapsed);
+  const last7 = ids.reduce((s, id) => { const g = days[id], inWin = (g.dates || [id]).filter(d => dayNum(d) > dayNum(asOf) - 7 && d <= asOf).length;
+    return s + (inWin ? shownDayTotal(g) * inWin / (g.dates || [id]).length : 0); }, 0) / Math.min(7, elapsed);
   const projected = raised + last7 * left;
   const expected = GOAL.amount * Math.min(1, elapsed / total);
   return { raised, pct: GOAL.amount ? raised / GOAL.amount : 0, elapsed, total, left, avg: raised / elapsed, last7, projected,
@@ -764,10 +836,11 @@ function renderAll() {
       <span class="pill ${G.onTrack ? "ok" : "bad"}">${G.onTrack ? "On track" : `Behind pace by ${money(Math.round(Math.max(0, -G.gap)))}`}</span></div>
     <div class="goal-bar"><div class="fill" style="width:${Math.min(100, G.pct * 100)}%"></div><div class="mark" title="Where we should be today" style="left:${Math.min(100, G.expected / GOAL.amount * 100)}%"></div></div>
     <div class="goal-stats"><span>Need <b>${money(Math.round(G.needed))}/day</b> for the last ${G.left} days</span><span>Last 7 days: <b>${money(Math.round(G.last7))}/day</b></span><span>At that pace: <b>${money(Math.round(G.projected))}</b> by ${fmtDay(GOAL.end)}</span><span>Should be at <b>${money(Math.round(G.expected))}</b> today</span><span>Districts on pace: <b>${GOAL.dmsOnPace || 0} of ${GOAL.dmCount || 0}</b></span></div>`;
-  const trend = A.tot.prevDay == null ? "" : (A.tot.day >= A.tot.prevDay ? `▲ ${money(A.tot.day - A.tot.prevDay)} vs prior day` : `▼ ${money(A.tot.prevDay - A.tot.day)} vs prior day`);
+  const prevId = A.ids[A.ids.length - 2], cmp = prevId && !days[A.latest].block && !days[prevId].block;
+  const trend = !cmp || A.tot.prevDay == null ? "" : (A.tot.day >= A.tot.prevDay ? `▲ ${money(A.tot.day - A.tot.prevDay)} vs prior day` : `▼ ${money(A.tot.prevDay - A.tot.day)} vs prior day`);
   const unassigned = Object.values(A.stores).filter(s => s.dm === UNASSIGNED).length;
   $("kpis").innerHTML = `
-    <div class="kpi"><div class="lbl">Latest day · ${fmtDayW(A.latest)}</div><div class="val accent">${money(A.tot.day)}</div><div class="sub">${int(A.tot.dayCount)} donations · ${trend}</div></div>
+    <div class="kpi"><div class="lbl">Latest · ${segLabel(days[A.latest])}</div><div class="val accent">${money(A.tot.day)}</div><div class="sub">${int(A.tot.dayCount)} donations · ${trend}</div></div>
     <div class="kpi"><div class="lbl">Cumulative · ${A.ids.length} day${A.ids.length > 1 ? "s" : ""}</div><div class="val green">${money(A.tot.cum)}</div><div class="sub">${fmtDay(A.ids[0])} – ${fmtDay(A.latest)}</div></div>
     <div class="kpi"><div class="lbl">Donations</div><div class="val">${int(A.tot.count)}</div><div class="sub">${pct(A.tot.count, A.tot.sales)} of report sales</div></div>
     <div class="kpi"><div class="lbl">Stores</div><div class="val">${Object.keys(A.stores).length}</div><div class="sub">${Object.keys(A.dms).length} DMs${A.hidden ? ` · ${A.hidden} not in FindMi (hidden)` : ""}</div></div>`;
@@ -788,10 +861,12 @@ function renderAll() {
       rows.map(s => `<tr><td>${esc(s.store)}</td><td>${esc(s.name) || '<span class="muted">—</span>'}</td><td class="${s.dm === UNASSIGNED ? "" : "muted"}" ${s.dm === UNASSIGNED ? 'style="color:var(--red)"' : ""}>${esc(s.dm)}</td><td class="num money">${money(s.day)}</td><td class="num money">${money(s.cum)}</td><td class="num">${int(s.count)}</td>${A.itemNames.map(n => `<td class="num muted">${int(s.byItem[n] || 0)}</td>`).join("")}<td class="num muted">${int(s.sales)}</td><td class="num">${s.raisedGoal ? (s.share * 100).toFixed(0) + "%" : '<span class="muted">—</span>'}</td></tr>`).join("") +
       totalRow(A, 3) + `</tbody></table>`;
   } else {
-    const ids = Object.keys(days).sort().reverse();
-    html = `<table><thead><tr><th>Business day</th><th>Report range</th><th>File</th><th class="num">Stores</th><th class="num">Donations</th><th class="num">$ Raised</th><th>Uploaded</th><th></th></tr></thead><tbody>` +
-      ids.map(id => { const d = days[id]; const t = Object.values(dayStoreTotals(d)).reduce((a, x) => (a.c += x.count, a.d += x.dollars, a), { c: 0, d: 0 });
-        return `<tr><td style="color:var(--teal-700);font-weight:600">${fmtDayW(id)}${d.partial ? ' <span class="sp s-replace">PARTIAL</span>' : ""}</td><td class="muted">${fmtDay(d.start)} – ${fmtDay(d.end || d.start)}</td><td class="muted">${esc(d.fileName)}</td><td class="num">${(d.stores || []).length}</td><td class="num">${int(t.c)}</td><td class="num money">${money(t.d)}</td><td class="muted">${d.uploadedAt ? new Date(d.uploadedAt).toLocaleString() : ""}</td><td><button class="del" data-del="${id}">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
+    const keys = Object.keys(recs).sort((x, y) => (recs[y].end || y).localeCompare(recs[x].end || x) || y.localeCompare(x));
+    const tag = st => ({ used: '<span class="sp s-new">COUNTED</span>', covered: '<span class="sp s-saved">ALREADY COUNTED</span>', superseded: '<span class="sp s-saved">REPLACED</span>', overlap: '<span class="sp s-error">OVERLAP, NOT COUNTED</span>' }[st] || "");
+    html = `<table><thead><tr><th>Business day(s)</th><th>Status</th><th>File</th><th class="num">$ in report</th><th class="num">$ counted</th><th>Uploaded</th><th></th></tr></thead><tbody>` +
+      keys.map(k => { const r = recs[k], inf = recInfo[k] || {}, s0 = r.start || k, e0 = r.end || s0, inRep = dayTotal(r);
+        const lbl = s0 === e0 ? fmtDayW(s0) : `${fmtDayW(s0)} – ${fmtDayW(e0)} <span class="muted">(${datesIn(s0, e0).length} days)</span>`;
+        return `<tr><td style="color:var(--teal-700);font-weight:600">${lbl}${r.partial ? ' <span class="sp s-replace">PARTIAL</span>' : ""}</td><td>${tag(inf.status)} <span class="muted" style="font-size:12px">${esc(inf.status === "used" ? (s0 === e0 ? "" : inf.note) : inf.note || "")}</span></td><td class="muted">${esc(r.fileName)}</td><td class="num">${money(inRep)}</td><td class="num money">${inf.status === "used" ? money(inf.credited) : '<span class="muted">$0</span>'}</td><td class="muted">${r.uploadedAt ? new Date(r.uploadedAt).toLocaleString() : ""}</td><td><button class="del" data-del="${k}">Delete</button></td></tr>`; }).join("") + `</tbody></table>`;
   }
   $("tableArea").innerHTML = html;
   requestAnimationFrame(() => { const t = $("tableArea"); $("scrollHint").classList.toggle("show", t.scrollWidth > t.clientWidth + 4); });
@@ -800,7 +875,7 @@ function renderAll() {
   }));
   $("tableArea").querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => {
     const id = b.dataset.del;
-    if (!confirm(`Delete ${fmtDay(id)} from Firebase? This removes that day from every total and can't be undone (you can re-drop the file).`)) return;
+    if (!confirm(`Delete the ${id.replace("_", " – ")} upload from Firebase? This removes that day from every total and can't be undone (you can re-drop the file).`)) return;
     try { await deleteDoc(doc(db, DAYS_COLLECTION, id)); toast(`Deleted ${fmtDay(id)}`); } catch (e) { toast("Delete failed: " + e.message, 6000); }
   }));
 }
@@ -816,7 +891,7 @@ function emailHtml(A) {
   const C = { head: "#123B43", dm: "#F4EBDD", sub: "#E8F4F5", total: "#102A31", line: "#E3DACB", zero: "#FBEDEB" };
   const cell = (v, o = {}) => `<td style="${F}padding:5px 10px;font-size:10.5pt;border:1px solid ${C.line};${o.r ? "text-align:right;" : ""}${o.b ? "font-weight:bold;" : ""}${o.bg ? "background:" + o.bg + ";" : ""}${o.c ? "color:" + o.c + ";" : ""}"${o.span ? ` colspan="${o.span}"` : ""}>${v}</td>`;
   const head = cols => `<tr>${cols.map(([t, r]) => `<th style="${F}background:${C.head};color:#fff;padding:6px 10px;font-size:10.5pt;font-weight:bold;text-align:${r ? "right" : "left"};border:1px solid ${C.head}">${t}</th>`).join("")}</tr>`;
-  const day = shortDay(A.latest);
+  const day = days[A.latest].block ? segLabel(days[A.latest]) : shortDay(A.latest);
   const dmRows = Object.values(A.dms).sort((a, b) => b.cum - a.cum);
   const tbl = `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0 0 4px">`;
   const totals = [money(A.tot.day), money(A.tot.cum), int(A.tot.count), "100%"];
@@ -824,7 +899,7 @@ function emailHtml(A) {
   let h = `<div style="${F}font-size:11pt;color:#000">`;
   h += `<p style="${F}margin:0 0 10px">Team,</p>`;
   const G = A.goal, pctW = Math.max(1, Math.min(100, Math.round(G.pct * 100)));
-  h += `<p style="${F}margin:0 0 12px">Maji Foundation update for <b>${fmtDayW(A.latest)}</b>: <b>${money(A.tot.day)}</b> yesterday, <b>${money(G.raised)}</b> raised toward our <b>${money(GOAL.amount)}</b> goal by ${fmtDay(GOAL.end)} (${money(GOAL.perStore)} per store; each district's stores work together toward their DM's goal).</p>`;
+  h += `<p style="${F}margin:0 0 12px">Maji Foundation update through <b>${fmtDayW(A.latest)}</b>: <b>${money(A.tot.day)}</b> ${days[A.latest].block ? `for ${segLabel(days[A.latest])}` : "yesterday"}, <b>${money(G.raised)}</b> raised toward our <b>${money(GOAL.amount)}</b> goal by ${fmtDay(GOAL.end)} (${money(GOAL.perStore)} per store; each district's stores work together toward their DM's goal).</p>`;
   h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:520px;margin:0 0 6px;border:1px solid ${C.line}"><tr>
       <td style="width:${pctW}%;background:${C.head};height:16px;font-size:1px;line-height:1px">&nbsp;</td>
       <td style="background:#F4EBDD;height:16px;font-size:1px;line-height:1px">&nbsp;</td></tr></table>`;
