@@ -222,10 +222,16 @@ const OTHER_STORES = ["2390", "3675", "4851", "6460", "9723", "11460", "13192", 
 // Goal model: every DM's district goal = perStoreGoal × the number of (included) stores they have.
 // Stores in a district pool together toward that one number.
 const DEFAULTS = { perStoreGoal: 1200, goalStart: "2026-11-24", goalEnd: "2027-01-15",
+  // Top of the email (Bert's format, 12/15): greeting, then a prizes section, then the goal summary.
+  intro: { greeting: "Team,", show: true, headline: "Let's make it competitive! Here are the prizes up for grabs:",
+    prizes: [{ label: "1st Place", prize: "Dossani Paradise Jacket" }, { label: "2nd Place", prize: "Dossani Paradise Jacket" },
+             { label: "3rd Place", prize: "Dossani Paradise Polo Shirt" }, { label: "4th Place", prize: "Dossani Paradise Tumbler" }],
+    important: "Prizes will only be awarded if the winning store reaches the {perStore} fundraising goal or higher.",
+    closing: "Let's get everyone engaged, drive participation, and make a difference for the families we support!" },
   hideCoDMs: true, hiddenCoDMs: "Riad Amanullah", includeUnassigned: false, excludedStores: OTHER_STORES, includedStores: [] };
 let CFG = { ...DEFAULTS };
 const GOAL = { perStore: DEFAULTS.perStoreGoal, amount: 0, stores: 0, start: DEFAULTS.goalStart, end: DEFAULTS.goalEnd };
-function applyCfg(c) { CFG = { ...DEFAULTS, ...c }; Object.assign(GOAL, { perStore: +CFG.perStoreGoal || DEFAULTS.perStoreGoal, start: CFG.goalStart, end: CFG.goalEnd }); }
+function applyCfg(c) { CFG = { ...DEFAULTS, ...c, intro: { ...DEFAULTS.intro, ...(c.intro || {}) } }; Object.assign(GOAL, { perStore: +CFG.perStoreGoal || DEFAULTS.perStoreGoal, start: CFG.goalStart, end: CFG.goalEnd }); }
 // Included stores, grouped by DM, from every store that appears in the reports. Total goal = perStore × store count.
 function districtStores() {
   const all = new Set(); Object.values(days).forEach(d => Object.keys(dayStoreTotals(d)).forEach(s => all.add(s)));
@@ -624,6 +630,15 @@ $("settingsBtn").addEventListener("click", () => {
     <div class="set-row"><span class="amt-big" id="sAmtLbl"></span><input type="range" id="sAmt" min="100" max="5000" step="50" value="${GOAL.perStore}"><input type="number" id="sAmtNum" min="0" step="50" value="${GOAL.perStore}" style="width:110px"></div>
     <div class="set-row"><label>Campaign start</label><input type="date" id="sStart" value="${GOAL.start}"><label style="min-width:auto">Goal date</label><input type="date" id="sEnd" value="${GOAL.end}"></div>
     <p class="note" id="sGoalNote"></p>
+    <h4>Email: top section</h4>
+    <div class="set-row"><label>Greeting</label><input type="text" id="iGreet" value="${esc(CFG.intro.greeting)}" style="flex:1"></div>
+    <label class="switch"><input type="checkbox" id="iShow" ${CFG.intro.show ? "checked" : ""}> Include the prizes section under the opening line</label>
+    <div class="set-row"><label>Headline</label><input type="text" id="iHead" value="${esc(CFG.intro.headline)}" style="flex:1"></div>
+    <div id="iPrizes"></div>
+    <div class="set-row"><label></label><a href="#" id="iAdd" style="color:var(--teal-500);font-size:12.5px">+ Add a prize</a></div>
+    <div class="set-row"><label>Important</label><input type="text" id="iImp" value="${esc(CFG.intro.important)}" style="flex:1"></div>
+    <div class="set-row"><label>Closing line</label><input type="text" id="iClose" value="${esc(CFG.intro.closing)}" style="flex:1"></div>
+    <p class="note">Leave a line empty to skip it. <b>{perStore}</b>, <b>{goal}</b> and <b>{date}</b> fill in the current per-store goal, total goal and goal date. The line with the day's numbers and the goal summary come right after the opening line and stay automatic.</p>
     <h4>DM names</h4>
     <label class="switch"><input type="checkbox" id="sHide" ${CFG.hideCoDMs ? "checked" : ""}> When a store has two DMs, hide these names (e.g. someone in training)</label>
     <div class="set-row"><label>Hide names</label><input type="text" id="sHideNames" value="${esc(CFG.hiddenCoDMs)}" style="flex:1" placeholder="Riad Amanullah"></div>
@@ -637,6 +652,15 @@ $("settingsBtn").addEventListener("click", () => {
       if (act === "reset") { await setDoc(cfgRef, { ...DEFAULTS, updatedAt: new Date().toISOString() }); toast("Settings reset to defaults"); }
     });
   const c = $("modalCard"), amt = $("sAmt"), num = $("sAmtNum");
+  let prizes = (CFG.intro.prizes || []).map(x => ({ ...x }));
+  const drawPrizes = () => {
+    $("iPrizes").innerHTML = prizes.map((x, i) => `<div class="set-row"><label>${i === 0 ? "Prizes" : ""}</label><input type="text" data-pl="${i}" value="${esc(x.label)}" placeholder="1st Place" style="width:120px"><input type="text" data-pp="${i}" value="${esc(x.prize)}" placeholder="Prize" style="flex:1"><a href="#" data-px="${i}" title="Remove" style="color:var(--muted);text-decoration:none">✕</a></div>`).join("");
+    c.querySelectorAll("[data-pl]").forEach(e => e.addEventListener("input", () => prizes[+e.dataset.pl].label = e.value));
+    c.querySelectorAll("[data-pp]").forEach(e => e.addEventListener("input", () => prizes[+e.dataset.pp].prize = e.value));
+    c.querySelectorAll("[data-px]").forEach(e => e.addEventListener("click", ev => { ev.preventDefault(); prizes.splice(+e.dataset.px, 1); drawPrizes(); }));
+  };
+  drawPrizes();
+  $("iAdd").addEventListener("click", e => { e.preventDefault(); const n = prizes.length + 1; prizes.push({ label: `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"} Place`, prize: "" }); drawPrizes(); });
   const upd = () => {
     const a = +num.value || 0, st = $("sStart").value, en = $("sEnd").value;
     $("sAmtLbl").textContent = money(a) + " / store";
@@ -664,7 +688,9 @@ $("settingsBtn").addEventListener("click", () => {
     const includedStores = boxes.filter(i => i.checked && !storeInfo(i.dataset.store).dms.length).map(i => i.dataset.store);
     try {
       await setDoc(cfgRef, { perStoreGoal: a, goalStart: st, goalEnd: en, hideCoDMs: $("sHide").checked, hiddenCoDMs: $("sHideNames").value.trim(),
-        includeUnassigned: $("sUnassigned").checked, excludedStores, includedStores, otherStoresAdded: true, updatedAt: new Date().toISOString() });
+        includeUnassigned: $("sUnassigned").checked, excludedStores, includedStores, otherStoresAdded: true,
+        intro: { greeting: $("iGreet").value.trim(), show: $("iShow").checked, headline: $("iHead").value.trim(), prizes: prizes.map(x => ({ label: x.label.trim(), prize: x.prize.trim() })).filter(x => x.label || x.prize),
+          important: $("iImp").value.trim(), closing: $("iClose").value.trim() }, updatedAt: new Date().toISOString() });
       closeModal(); toast("Settings saved for everyone");
     } catch (x) { toast("Couldn't save settings: " + x.message, 8000); }
   });
@@ -909,9 +935,18 @@ function emailHtml(A) {
   const totals = [money(A.tot.day), money(A.tot.cum), int(A.tot.count), "100%"];
 
   let h = `<div style="${F}font-size:11pt;color:#000">`;
-  h += `<p style="${F}margin:0 0 10px">Team,</p>`;
+  const I = CFG.intro, fill = t => esc(t || "").replace(/\{perStore\}/g, money(GOAL.perStore)).replace(/\{goal\}/g, money(GOAL.amount)).replace(/\{date\}/g, fmtDay(GOAL.end));
+  const P = `font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;color:#000;`;
+  if (I.greeting) h += `<p style="${F}margin:0 0 10px">${fill(I.greeting)}</p>`;
   const G = A.goal, pctW = Math.max(1, Math.min(100, Math.round(G.pct * 100)));
   h += `<p style="${F}margin:0 0 12px">Maji Foundation update through <b>${fmtDayW(A.latest)}</b>: <b>${money(A.tot.day)}</b> ${days[A.latest].block ? `for ${segLabel(days[A.latest])}` : "yesterday"}, <b>${money(G.raised)}</b> raised toward our <b>${money(GOAL.amount)}</b> goal by ${fmtDay(GOAL.end)} (${money(GOAL.perStore)} per store; each district's stores work together toward their DM's goal).</p>`;
+  if (I.show) {
+    if (I.headline) h += `<div style="${P}margin:1em 0">${fill(I.headline)}</div>`;
+    const pz = (I.prizes || []).filter(x => x.label || x.prize);
+    if (pz.length) h += `<ul style="margin:0 0 0 0">` + pz.map(x => `<li style="${P}"><div style="margin-top:1em;margin-bottom:1em">${x.label ? `<b>${fill(x.label)}:</b> ` : ""}${fill(x.prize)}</div></li>`).join("") + `</ul>`;
+    if (I.important) h += `<div style="${P}margin-top:1em;margin-bottom:1em"><b>Important:</b> ${fill(I.important)}</div>`;
+    if (I.closing) h += `<div style="${P}margin-top:1em;margin-bottom:1em">${fill(I.closing)}</div>`;
+  }
   h += `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:520px;margin:0 0 6px;border:1px solid ${C.line}"><tr>
       <td style="width:${pctW}%;background:${C.head};height:16px;font-size:1px;line-height:1px">&nbsp;</td>
       <td style="background:#F4EBDD;height:16px;font-size:1px;line-height:1px">&nbsp;</td></tr></table>`;
